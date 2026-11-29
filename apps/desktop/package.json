@@ -1,0 +1,19 @@
+{
+  "name": "nocodeserver-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NoCode Server desktop shell (Tauri)",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:unsigned": "tauri build --config src-tauri/tauri.unsigned.conf.json",
+    "build:msix": "bash ./scripts/build-msix-release.sh",
+    "build:msix:local": "bash ./scripts/build-msix-release.sh local",
+    "build:msix:store": "bash ./scripts/build-msix-release.sh store",
+    "sync-version": "node ./scripts/sync-version.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.11.1"
+  }
+}

@@ -1,0 +1,98 @@
+# Node.js
+node_modules/
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+
+# TypeScript
+*.tsbuildinfo
+
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Screenshot*.png
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.cursor/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+!.env*.example
+*.pem
+*.key
+*.key.pub
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+id_dsa
+id_ecdsa
+*.p12
+*.pfx
+credentials.json
+secrets.json
+# Updater / code-signing material (never commit)
+**/nocodeserver-updater.key
+**/nocodeserver-updater.key.pub
+AppleWWDRCAG3.cer
+*.cer
+# Microsoft Store / MSIX local identity + pack staging (never commit secrets)
+apps/desktop/msix/store-identity.env
+apps/desktop/msix/staging/
+apps/desktop/msix/devcert.pfx
+apps/desktop/msix/devcert.cer
+*.msix
+*.msixbundle
+*.msixupload
+dist/desktop/
+dist/release/
+dist/publish/
+
+# Build artifacts
+bin/
+dist/
+coverage/
+build/
+tmp/
+apps/web/out/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/binaries/nocodeserver-server-*
+apps/desktop/src-tauri/gen/
+
+# Logs
+*.log
+logs/
+
+production/
+# Local pre-change backups
+.backups/
