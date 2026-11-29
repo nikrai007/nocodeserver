@@ -16,7 +16,7 @@ Connect over SSH. Explore files. Watch performance. Work across servers.
 
 </div>
 
-![NoCode Server showing live CPU, memory, disk and network monitoring in its desktop workspace](docs/images/monitor-overview.jpg)
+![NoCode Server showing live CPU, memory, disk and network monitoring in its desktop workspace](docs/images/monitor-current.jpg)
 
 <p align="center"><sub>Actual running web application · System Monitor · November 2026</sub></p>
 
@@ -46,17 +46,44 @@ Add a Linux host with its name, address, SSH port, username and authentication m
 
 System Monitor brings CPU, memory, disk and network usage into one overview, with dedicated resource, process and service views. Inspect resource pressure before opening a terminal or changing a service.
 
-The hero screenshot above shows the live monitoring workspace. Readings are illustrative snapshots of a running instance, not performance benchmarks.
+The hero screenshot above shows the current live monitoring workspace. Readings are illustrative snapshots of a running instance, not performance benchmarks.
 
 ### 03 — Work with remote files visually
 
-![NoCode Server Files showing a remote Linux root directory with folder icons, favorites and navigation controls](docs/images/files-workspace.jpg)
+![NoCode Server Files showing a remote Linux root directory with folder icons, favorites and navigation controls](docs/images/files-current.jpg)
 
 Browse with icon or list views, use favorites, manage transfers, preview files and work with archives. Cross-server copy lets you move work between connected hosts without switching to separate SFTP applications.
 
 ### 04 — Drop into a real terminal
 
 Open a terminal from the dock or from a folder in Files. xterm.js connects through a WebSocket-to-SSH PTY bridge, with server-scoped tabs, resizing and reconnect handling. Commands run with the permissions of the configured SSH account.
+
+![NoCode Server terminal connected to a Linux server with live system information](docs/images/terminal-current.jpg)
+
+## Interface showcase
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/images/apps-current.jpg" alt="NoCode Server Applications launcher with server tools and desktop dock" />
+      <br /><sub><b>Applications</b> — server tools in a desktop-style launcher.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/images/folder-actions-current.jpg" alt="NoCode Server file context menu with terminal, desktop and favorites actions" />
+      <br /><sub><b>File actions</b> — open a terminal, pin folders and manage remote content.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/images/monitor-current.jpg" alt="NoCode Server System Monitor displaying CPU, memory, disk and network charts" />
+      <br /><sub><b>System Monitor</b> — live health and performance at a glance.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/images/info-current.jpg" alt="NoCode Server About screen with Porteliq Ventures project information" />
+      <br /><sub><b>Project information</b> — product identity, ownership and source links.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Capabilities
 
