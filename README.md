@@ -79,7 +79,7 @@ Open a terminal from the dock or from a folder in Files. xterm.js connects throu
       <br /><sub><b>System Monitor</b> — live health and performance at a glance.</sub>
     </td>
     <td width="50%">
-      <img src="docs/images/info-current.jpg" alt="NoCode Server About screen with Porteliq Ventures project information" />
+      <img src="docs/images/info-current-v2.png" alt="NoCode Server About screen with the compact Porteliq Ventures brand mark and project information" />
       <br /><sub><b>Project information</b> — product identity, ownership and source links.</sub>
     </td>
   </tr>
