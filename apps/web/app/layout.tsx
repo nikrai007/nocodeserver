@@ -29,8 +29,25 @@ const themeScript = `try {
   if (theme !== "light" && theme !== "dark") theme = "dark";
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.colorScheme = theme;
-  if (localStorage.getItem("nocodeserver-appearance") === "aura") {
-    document.documentElement.dataset.appearance = "aura";
+  var appearance = localStorage.getItem("nocodeserver-appearance");
+  if (appearance === "aura" || appearance === "material-web" || appearance === "matweb") {
+    document.documentElement.dataset.appearance =
+      appearance === "matweb" ? "material-web" : appearance;
+  }
+  try {
+    var shellPrefs = JSON.parse(localStorage.getItem("nocodeserver-shell") || "{}");
+    document.documentElement.dataset.surface = shellPrefs.surfaceMode === "glass" ? "glass" : "solid";
+    document.documentElement.dataset.glassTone =
+      shellPrefs.glassTone === "light" || shellPrefs.glassTone === "black" ? shellPrefs.glassTone : "auto";
+    var num = function (value, fallback, min, max) {
+      return typeof value === "number" && isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+    };
+    document.documentElement.style.setProperty("--glass-intensity", String(num(shellPrefs.glassIntensity, 72, 0, 100) / 100));
+    document.documentElement.style.setProperty("--glass-saturation", String(num(shellPrefs.glassSaturation, 160, 100, 260) / 100));
+    document.documentElement.style.setProperty("--glass-tint", num(shellPrefs.glassTint, 14, 0, 60) + "%");
+    document.documentElement.style.setProperty("--glass-edge", String(num(shellPrefs.glassEdge, 62, 0, 100) / 100));
+  } catch (e) {
+    document.documentElement.dataset.surface = "solid";
   }
 } catch (e) {
   document.documentElement.dataset.theme = "dark";

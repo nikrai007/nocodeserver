@@ -13,7 +13,7 @@ use std::{
 use rand::RngCore;
 use serde::Serialize;
 
-const LOCAL_AUTH_HEADER: &str = "X-NoCode Server-Local-Token";
+const LOCAL_AUTH_HEADER: &str = "X-NCS-Local-Token";
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

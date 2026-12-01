@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"nocodeserver/server/internal/archive"
 	"nocodeserver/server/internal/filesystem"
@@ -23,6 +24,7 @@ type Server struct {
 	metrics  *metrics.Collector
 	files    *filesystem.Service
 	archives *archive.Service
+	ai       http.Handler
 	term     *terminal.Handler
 }
 
@@ -30,8 +32,17 @@ func New(svc *servers.Service, collector *metrics.Collector, files *filesystem.S
 	return &Server{servers: svc, metrics: collector, files: files, archives: archives, term: term}
 }
 
+// WithAI attaches an optional NCS-owned handler under existing authentication middleware.
+func (s *Server) WithAI(handler http.Handler) *Server {
+	s.ai = handler
+	return s
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	if s.ai != nil {
+		mux.Handle("/api/ai/", s.ai)
+	}
 	mux.HandleFunc("GET /healthz", s.health)
 
 	mux.HandleFunc("GET /api/servers", s.listServers)
@@ -54,7 +65,9 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/applications", s.placeholder("applications"))
 	mux.HandleFunc("GET /api/databases", s.placeholder("databases"))
-	mux.HandleFunc("GET /api/domains", s.placeholder("domains"))
+	mux.HandleFunc("GET /api/domains", s.listWorkloads)
+	mux.HandleFunc("POST /api/domains/run", s.runWorkload)
+	mux.HandleFunc("POST /api/domains/control", s.controlWorkload)
 	mux.HandleFunc("GET /api/files", s.listFiles)
 	mux.HandleFunc("GET /api/files/read", s.readFile)
 	mux.HandleFunc("GET /api/files/download", s.downloadFile)
@@ -367,6 +380,101 @@ func (s *Server) controlService(w http.ResponseWriter, r *http.Request) {
 	}
 	s.metrics.Invalidate(id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": body.Name, "action": body.Action})
+}
+
+func (s *Server) listWorkloads(w http.ResponseWriter, r *http.Request) {
+	id, err := requestServerID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	items, err := s.metrics.Workloads(id)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	if items == nil {
+		items = []metrics.Workload{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workloads": items, "observedAt": time.Now().UTC()})
+}
+
+type runWorkloadBody struct {
+	ServerID  string   `json:"serverId"`
+	Name      string   `json:"name"`
+	Script    string   `json:"script"`
+	Cwd       string   `json:"cwd"`
+	Port      int      `json:"port"`
+	Args      []string `json:"args"`
+	Schedule  string   `json:"schedule"`
+	AutoStart bool     `json:"autoStart"`
+}
+
+func (s *Server) runWorkload(w http.ResponseWriter, r *http.Request) {
+	var body runWorkloadBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	id, err := bodyOrQueryServerID(r, body.ServerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	var schedule time.Time
+	if strings.TrimSpace(body.Schedule) != "" {
+		schedule, err = time.Parse(time.RFC3339, body.Schedule)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "schedule must be an RFC3339 timestamp"})
+			return
+		}
+	}
+	unit, err := s.metrics.RunWorkload(id, metrics.RunWorkloadInput{
+		Name: body.Name, Script: body.Script, Cwd: body.Cwd, Port: body.Port,
+		Args: body.Args, Schedule: schedule, AutoStart: body.AutoStart,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "unit": unit})
+}
+
+type controlWorkloadBody struct {
+	ServerID string `json:"serverId"`
+	Unit     string `json:"unit"`
+	Action   string `json:"action"`
+	PID      int    `json:"pid"`
+}
+
+func (s *Server) controlWorkload(w http.ResponseWriter, r *http.Request) {
+	var body controlWorkloadBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	id, err := bodyOrQueryServerID(r, body.ServerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.metrics.ControlWorkload(id, strings.TrimSpace(body.Unit), body.Action, body.PID); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "action": body.Action})
 }
 
 func (s *Server) withMetrics(item servers.Public, wait bool) map[string]any {

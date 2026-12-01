@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/src/lib/api/client";
-import { joinPath, listFiles, parentPath, type FileEntry, type FileList } from "@/src/lib/api/files";
+import {
+  joinPath,
+  listFiles,
+  parentPath,
+  type FileEntry,
+  type FileList,
+} from "@/src/lib/api/files";
 import { listPreviewFiles } from "@/src/lib/preview-files";
 import { isSampleServer } from "@/src/lib/sample-servers";
 import { FolderIcon } from "@/src/components/apps/files/file-icons";

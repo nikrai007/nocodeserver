@@ -28,7 +28,7 @@ export function clearInjectedDesktopConfig() {
 }
 
 export function localAuthHeaderName() {
-  return "X-NoCode Server-Local-Token";
+  return "X-NCS-Local-Token";
 }
 
 export function localAuthQueryName() {

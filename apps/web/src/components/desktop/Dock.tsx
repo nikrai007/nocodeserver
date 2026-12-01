@@ -158,8 +158,7 @@ export function Dock({ autoHideOverride = false }: DockProps) {
     if (tooltip) {
       if (hover >= 0 && mouseX.current != null && hoverScale > 1.04) {
         const id = items[hover]!;
-        tooltip.textContent =
-          id === "info" ? "Info" : id === "apps" ? "Apps" : APP_META[id].title;
+        tooltip.textContent = id === "info" ? "Info" : id === "apps" ? "Apps" : APP_META[id].title;
         tooltip.dataset.show = "true";
         const center = layout.centers[hover]! - layout.total / 2;
         tooltip.style.setProperty("--dock-tooltip-x", `${center}px`);
@@ -442,7 +441,7 @@ export function Dock({ autoHideOverride = false }: DockProps) {
       >
         <div
           ref={trackRef}
-          className={`ncs-dock relative flex items-end ${compact ? "overflow-x-auto" : "overflow-visible"}`}
+          className={`ncs-dock backdrop-filter relative flex items-end ${compact ? "overflow-x-auto" : "overflow-visible"}`}
           style={{
             gap: compact ? DOCK_GAP_COMPACT : DOCK_GAP,
             padding: compact

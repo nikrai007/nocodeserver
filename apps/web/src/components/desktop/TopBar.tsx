@@ -1,5 +1,7 @@
 "use client";
 
+import { ConnectAIButton } from "@/src/components/ai/ConnectAIButton";
+
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Server } from "lucide-react";
 import { ThemeToggle } from "@/src/components/desktop/ThemeToggle";
@@ -166,6 +168,7 @@ export function TopBar() {
             </div>
           ) : null}
         </div>
+        <ConnectAIButton />
         <ThemeToggle />
         <time className="w-12 shrink-0 text-right" dateTime={time || undefined}>
           {time}

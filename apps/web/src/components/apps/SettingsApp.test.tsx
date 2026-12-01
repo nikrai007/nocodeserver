@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -7,10 +7,33 @@ import { SettingsApp } from "./SettingsApp";
 
 describe("SettingsApp", () => {
   afterEach(() => {
+    vi.unstubAllGlobals();
     delete document.documentElement.dataset.theme;
     localStorage.removeItem("nocodeserver-appearance");
+    localStorage.removeItem("nocodeserver-shell");
     localStorage.removeItem("nocodeserver-wallpaper");
     localStorage.removeItem("nocodeserver-wallpaper-light");
+  });
+
+  it("opens the AI section directly and keeps General navigation available", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ configured: false, revision: "", endpoint: "", model: "" }),
+      ),
+    );
+    render(
+      <WallpaperProvider>
+        <SettingsApp initialSection="ai" />
+      </WallpaperProvider>,
+    );
+    expect(screen.getByRole("button", { name: /^AI$/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { name: "AI settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Wallpaper" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "General" }));
+    expect(screen.getByRole("heading", { name: "Wallpaper" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^AI$/ }));
+    expect(screen.getByLabelText("API key")).toHaveValue("");
   });
 
   it("shows the General tab with wallpaper selection", async () => {
@@ -43,6 +66,7 @@ describe("SettingsApp", () => {
     );
     const group = screen.getByRole("radiogroup", { name: "Theme" });
     expect(within(group).getByRole("radio", { name: "NCS OS" })).toBeInTheDocument();
+    expect(within(group).getByRole("radio", { name: "Material Web" })).toBeInTheDocument();
     expect(within(group).queryByRole("radio", { name: "macOS" })).toBeNull();
     expect(within(group).getByRole("radio", { name: "NCS OS" })).toHaveAttribute(
       "aria-checked",
@@ -66,5 +90,30 @@ describe("SettingsApp", () => {
     expect(
       screen.getByRole("option", { name: "Wallpaper 1" }).querySelector("span"),
     ).toHaveAttribute("style", 'background-image: url("/wallpapers/wallpaper-1.png");');
+  });
+
+  it("offers shared glass intensity and tone controls in NCS OS", async () => {
+    render(
+      <WallpaperProvider>
+        <SettingsApp />
+      </WallpaperProvider>,
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Surface mode" })).getByRole("radio", {
+        name: "Glass",
+      }),
+    );
+    expect(screen.getByRole("slider", { name: "Glass intensity" })).toBeInTheDocument();
+    const tones = screen.getByRole("radiogroup", { name: "Glass tone" });
+    await userEvent.click(within(tones).getByRole("radio", { name: "Black" }));
+    expect(within(tones).getByRole("radio", { name: "Black" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(JSON.parse(localStorage.getItem("nocodeserver-shell") || "{}")).toMatchObject({
+      surfaceMode: "glass",
+      glassTone: "black",
+    });
   });
 });

@@ -11,23 +11,25 @@ const SITE_LABEL = "nocodeserver.porteliq.com";
 const GITHUB_URL = "https://github.com/nikrai007";
 const MAIL_URL = "mailto:porteliq@yahoo.com";
 const LINKEDIN_URL = "https://www.linkedin.com/in/nikhil-kumar-b19a0515a/";
-/** The owner's full lockup, exactly as drawn: frame + portrait + NIKHIL + Porteliq line. */
-const LOCKUP_IMAGE = "/brand/porteliq-lockup.png";
+/** Existing square brand mark, displayed whole inside a compact logo tile. */
+const LOCKUP_IMAGE = "/brand/owner-cutout.png";
 
 const FEATURES: { icon: LucideIcon; title: string; body: string }[] = [
   { icon: Box, title: "Open Source", body: "Built with the community, for the community." },
   { icon: Zap, title: "Simple", body: "Powerful tools without unnecessary complexity." },
   { icon: Server, title: "Cross-Server", body: "Manage every server from one place." },
-  { icon: Lock, title: "Your Infrastructure", body: "Your servers. Your data. You stay in control." },
+  {
+    icon: Lock,
+    title: "Your Infrastructure",
+    body: "Your servers. Your data. You stay in control.",
+  },
 ];
 
 export function AboutApp() {
   return (
-    <div className="h-full overflow-auto" style={{ color: ink("title") }}>
+    <div className="ncs-about h-full overflow-auto" style={{ color: ink("title") }}>
       <div className="mx-auto w-full max-w-[600px] px-6 pt-7 pb-8">
         <header className="flex items-start gap-3.5">
-          {/* The wordmark art is dark ink and disappears on this surface, so the header
-              carries the light app icon instead. */}
           <img
             src={APP_ICON}
             alt=""
@@ -58,7 +60,7 @@ export function AboutApp() {
           target="_blank"
           rel="noreferrer"
           className="group mt-5 flex items-center gap-2.5 rounded-[10px] border px-3.5 py-2.5 text-[12.5px] transition-colors"
-          style={{ borderColor: "rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.05)" }}
+          style={{ borderColor: "var(--app-border)", background: "var(--app-card)" }}
         >
           <Globe className="size-4 shrink-0" strokeWidth={1.7} style={{ color: ink("muted") }} />
           <span className="min-w-0 flex-1 truncate" style={{ color: ink("body") }}>
@@ -80,21 +82,22 @@ export function AboutApp() {
             Built by
           </h4>
 
-          {/* The owner's mark, whole: framed portrait, NIKHIL wordmark and Porteliq line.
-              Its near-black backdrop merges into the stone plate, so nothing is cropped. */}
           <div className="ncs-stone mt-2.5 overflow-hidden rounded-[16px]">
-            <div className="flex items-start gap-5 p-5">
+            <div className="ncs-about-owner flex flex-wrap items-start gap-5 p-5">
               <figure className="ncs-lockup shrink-0">
                 <img
                   src={LOCKUP_IMAGE}
                   alt="Porteliq Ventures — Nikhil Kumar"
-                  width={952}
-                  height={1272}
-                  className="block h-auto w-[164px] select-none"
+                  width={96}
+                  height={96}
+                  className="block size-24 object-contain select-none"
                   draggable={false}
                 />
+                <figcaption className="text-[10px] font-semibold tracking-[0.18em]">
+                  PORTELIQ
+                </figcaption>
               </figure>
-              <div className="min-w-0 flex-1 pt-0.5">
+              <div className="min-w-[180px] flex-1 pt-0.5">
                 <h5 className="text-[20px] leading-tight font-semibold tracking-tight">
                   Porteliq Ventures
                 </h5>
@@ -122,9 +125,15 @@ export function AboutApp() {
         </section>
 
         <section className="mt-6" aria-label="Highlights">
-          <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-[14px] border" style={{ borderColor: "rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.12)" }}>
+          <ul
+            className="grid grid-cols-2 gap-px overflow-hidden rounded-[14px] border"
+            style={{ borderColor: "var(--app-border)", background: "var(--app-border)" }}
+          >
             {FEATURES.map((feature) => (
-              <li key={feature.title} className="flex flex-col gap-1.5 bg-[#1A1B1F] p-3.5">
+              <li
+                key={feature.title}
+                className="flex flex-col gap-1.5 bg-[var(--ncs-about-surface)] p-3.5"
+              >
                 <feature.icon
                   className="size-[15px]"
                   strokeWidth={1.7}
@@ -141,7 +150,7 @@ export function AboutApp() {
 
         <footer
           className="mt-6 flex items-center justify-between gap-3 border-t pt-4"
-          style={{ borderColor: "rgba(255,255,255,0.12)" }}
+          style={{ borderColor: "var(--app-border)" }}
         >
           <p className="text-[11.5px]" style={{ color: ink("faint") }}>
             © Porteliq Ventures
@@ -178,7 +187,11 @@ function SocialLink({
       rel="noreferrer"
       aria-label={label}
       className="inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors"
-      style={{ borderColor: "rgba(255,255,255,0.18)", background: "rgba(255,255,255,0.07)", color: ink("body") }}
+      style={{
+        borderColor: "var(--app-border)",
+        background: "var(--app-card)",
+        color: ink("body"),
+      }}
     >
       {children}
     </a>

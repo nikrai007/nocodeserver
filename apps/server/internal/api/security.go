@@ -9,7 +9,7 @@ import (
 )
 
 // LocalAuthHeader is required on desktop when NOCODE_LOCAL_AUTH_TOKEN is set.
-const LocalAuthHeader = "X-NoCode Server-Local-Token"
+const LocalAuthHeader = "X-NCS-Local-Token"
 
 // LocalAuthQuery is accepted only where custom headers cannot be sent
 // (media/download URLs). Prefer LocalAuthHeader for HTTP and the

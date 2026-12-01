@@ -72,6 +72,11 @@
       "appimage": {
         "bundleMediaFramework": false
       }
+    },
+    "resources": {
+      "../../../third_party/waveterm/LICENSE": "licenses/waveterm/LICENSE",
+      "../../../third_party/waveterm/NOTICE": "licenses/waveterm/NOTICE",
+      "../../../third_party/waveterm/README.md": "licenses/waveterm/README.md"
     }
   },
   "plugins": {

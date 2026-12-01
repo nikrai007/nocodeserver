@@ -12,10 +12,10 @@ describe("AboutApp", () => {
     expect(screen.getByText("Nikhil Kumar · Owner")).toBeInTheDocument();
   });
 
-  it("keeps the owner's whole lockup — frame, portrait, and wordmark", () => {
+  it("shows the complete square brand mark with a readable wordmark", () => {
     render(<AboutApp />);
     const lockup = screen.getByAltText("Porteliq Ventures — Nikhil Kumar");
-    expect(lockup).toHaveAttribute("src", "/brand/porteliq-lockup.png");
+    expect(lockup).toHaveAttribute("src", "/brand/owner-cutout.png");
     // It must sit on its own plate, which is what keeps the frame from being cropped.
     expect(lockup.closest(".ncs-lockup")).not.toBeNull();
     expect(lockup.closest(".ncs-stone")).not.toBeNull();

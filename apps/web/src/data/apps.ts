@@ -1,4 +1,6 @@
 export const CATALOG_APP_IDS = [
+  "browser",
+  "studio",
   "servers",
   "dashboard",
   "files",
@@ -25,7 +27,7 @@ export const APP_IDS = [
 ] as const;
 
 export type DockAppId = (typeof APP_IDS)[number];
-export type AppId = DockAppId | "about" | "viewer";
+export type AppId = DockAppId | "about" | "viewer" | "ai" | "browser" | "studio" | "widget";
 
 /** Apps that stay in the catalog but are not shown on the dock. */
 export const DOCK_HIDDEN_IDS: ReadonlySet<DockAppId> = new Set([
@@ -97,10 +99,10 @@ export const APP_META: Record<
     chrome: "light",
   },
   domains: {
-    title: "Domains",
-    width: 850,
-    height: 550,
-    available: false,
+    title: "Port Manager",
+    width: 1100,
+    height: 700,
+    available: true,
     chrome: "light",
   },
   databases: {
@@ -124,6 +126,10 @@ export const APP_META: Record<
     available: true,
     chrome: "dark",
   },
+  browser: { title: "Browser", width: 1000, height: 700, available: true, chrome: "light" },
+  studio: { title: "App Studio", width: 900, height: 720, available: true, chrome: "light" },
+  widget: { title: "Widget", width: 650, height: 600, available: true, chrome: "light" },
+  ai: { title: "NCS AI", width: 620, height: 720, available: true, chrome: "light" },
   viewer: {
     title: "Viewer",
     width: 880,

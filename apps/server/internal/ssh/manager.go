@@ -30,6 +30,8 @@ type Manager struct {
 
 	mu       sync.Mutex
 	client   *ssh.Client
+ diagnosticClient *ssh.Client
+ diagnosticID string
 	status   Status
 	err      string
 	dialing  bool

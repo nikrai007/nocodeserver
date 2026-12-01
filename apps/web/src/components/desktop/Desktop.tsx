@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { DesktopContextMenu } from "@/src/components/desktop/DesktopContextMenu";
 import { DesktopShortcuts } from "@/src/components/desktop/DesktopShortcuts";
@@ -12,6 +13,14 @@ import { AuraDesktop } from "@/src/components/desktop/AuraDesktop";
 import { useAppearance } from "@/src/lib/appearance";
 import { WallpaperBackdrop } from "@/src/lib/wallpaper";
 import { useSession } from "@/src/lib/session";
+
+const MaterialWebDesktop = dynamic(
+  () =>
+    import("@/src/components/desktop/MaterialWebDesktop").then(
+      (module) => module.MaterialWebDesktop,
+    ),
+  { ssr: false },
+);
 
 export function Desktop() {
   return (
@@ -35,6 +44,7 @@ function DesktopSwitch() {
     }
   }, [loadingServers, openWindow, servers.length, serversError]);
 
+  if (appearance === "material-web") return <MaterialWebDesktop />;
   return appearance === "aura" ? <AuraDesktop /> : <DesktopShell />;
 }
 

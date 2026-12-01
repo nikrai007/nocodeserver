@@ -2,7 +2,7 @@
 
 import { createElement, type ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Eye } from "lucide-react";
+import { Eye, Sparkles, Globe, Blocks, LayoutPanelTop } from "lucide-react";
 import { DOCK_GLYPHS } from "@/src/components/desktop/dock-icons";
 import type { AppId } from "@/src/data/apps";
 
@@ -53,4 +53,8 @@ export const APP_ICONS: Record<AppId, ComponentType<AppIconProps>> = {
   settings: markGlyph(DOCK_GLYPHS.settings, "SettingsGlyph"),
   about: markGlyph(DOCK_GLYPHS.info, "InfoGlyph"),
   viewer: lucideGlyph(Eye),
+  ai: lucideGlyph(Sparkles),
+  browser: lucideGlyph(Globe),
+  studio: lucideGlyph(Blocks),
+  widget: lucideGlyph(LayoutPanelTop),
 };

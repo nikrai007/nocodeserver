@@ -18,7 +18,7 @@ export const ABOUT_INK = {
 export type AboutInk = keyof typeof ABOUT_INK;
 
 export function ink(level: AboutInk) {
-  return `rgba(255,255,255,${ABOUT_INK[level]})`;
+  return `var(--ncs-about-${level}, rgba(255,255,255,${ABOUT_INK[level]}))`;
 }
 
 /** The light app icon; the dark-ink wordmark art is unreadable on this window. */

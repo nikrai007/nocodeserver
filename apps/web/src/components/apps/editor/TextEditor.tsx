@@ -19,6 +19,8 @@ import {
   ncsHighlighting,
 } from "@/src/components/apps/editor/editor-theme";
 
+import { selectionContext } from "@/src/lib/ai-context";
+
 type Loaded = { text: string; crlf: boolean; writable: boolean };
 
 export function toDisk(text: string, crlf: boolean) {
@@ -45,11 +47,13 @@ export function TextEditor({
   const { servers } = useSession();
   // A document opened from the dock is not tied to a server, so fall back to the
   // active connection instead of leaving the editor unable to save.
-  const fallbackServer =
-    scopedServer ?? servers.find((item) => item.connected === true) ?? null;
+  const fallbackServer = scopedServerId
+    ? (servers.find((item) => item.id === scopedServerId) ?? null)
+    : (scopedServer ?? servers.find((item) => item.connected === true) ?? null);
   const server = fallbackServer;
   const serverId = fallbackServer?.id || "";
-  const { retitleWindow } = useWindowManager();
+  const { retitleWindow, openWindow } = useWindowManager();
+  const editorRef = useRef<EditorView | null>(null);
   const [target, setTarget] = useState<{ path: string; name: string } | null>(
     filePath ? { path: filePath, name: fileName || filePath.split("/").pop() || filePath } : null,
   );
@@ -265,7 +269,10 @@ export function TextEditor({
   return (
     <div className="ncs-app flex h-full flex-col" onKeyDownCapture={onKeyDownCapture}>
       <div className="ncs-toolbar flex items-center gap-2 border-b ncs-hairline px-3 py-2 text-[12px]">
-        <span className="ncs-muted min-w-0 flex-1 truncate font-mono" title={activePath || undefined}>
+        <span
+          className="ncs-muted min-w-0 flex-1 truncate font-mono"
+          title={activePath || undefined}
+        >
           {activePath || name}
           {dirty ? (
             <span aria-label="Unsaved changes" className="ml-2 text-amber-300">
@@ -279,6 +286,41 @@ export function TextEditor({
             {status.message}
           </span>
         ) : null}
+        <button
+          type="button"
+          className={darkViewerButtonClass}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            try {
+              const state = editorRef.current?.state;
+              const text =
+                state?.selection.ranges
+                  .map((range) => state.doc.sliceString(range.from, range.to))
+                  .filter(Boolean)
+                  .join("\n") || "";
+              const snapshot = selectionContext(
+                "editor-selection",
+                text,
+                fileMode ? serverId : "",
+                fileMode ? server?.name || "" : "",
+                activePath,
+              );
+              openWindow("ai", {
+                serverId: snapshot.serverId || undefined,
+                serverName: snapshot.serverLabel,
+                aiRequestId: crypto.randomUUID(),
+                aiContext: snapshot,
+              });
+            } catch (error) {
+              setStatus({
+                ok: false,
+                message: error instanceof Error ? error.message : "Unable to capture selection",
+              });
+            }
+          }}
+        >
+          Ask AI about selection
+        </button>
         {fileMode ? (
           <button
             type="button"
@@ -332,6 +374,9 @@ export function TextEditor({
       ) : null}
       <div className="min-h-0 flex-1 overflow-hidden">
         <CodeMirror
+          onCreateEditor={(view) => {
+            editorRef.current = view;
+          }}
           value={value}
           height="100%"
           theme={ncsEditorTheme}

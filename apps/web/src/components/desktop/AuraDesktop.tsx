@@ -1,5 +1,7 @@
 "use client";
 
+import { ConnectAIButton } from "@/src/components/ai/ConnectAIButton";
+
 import { useEffect, useState, type MouseEvent } from "react";
 import { Moon, SlidersHorizontal, Sun } from "lucide-react";
 
@@ -90,7 +92,7 @@ export function AuraDesktop() {
 
   return (
     <div className="shell-desktop" data-right={prefs.right}>
-      <aside className="shell-rail" aria-label="Aura">
+      <aside className="shell-rail backdrop-filter" aria-label="Aura">
         <nav
           className="shell-apps shell-pill"
           aria-label="Applications"
@@ -122,6 +124,7 @@ export function AuraDesktop() {
           })}
         </nav>
         <div className="shell-rail-spacer" />
+        <ConnectAIButton compact />
         <div className="shell-pill shell-utilities">
           <button
             type="button"
@@ -164,7 +167,7 @@ export function AuraDesktop() {
         {panel === "settings" ? (
           <div className="shell-panel-overlay" onClick={() => setPanel(null)}>
             <div
-              className="shell-panel shell-panel-settings"
+              className="shell-panel shell-panel-settings backdrop-filter"
               role="dialog"
               aria-label="Quick settings"
               onClick={(event) => event.stopPropagation()}
@@ -190,7 +193,7 @@ function Launcher({
   return (
     <div className="shell-panel-overlay" onClick={onClose}>
       <div
-        className="shell-panel shell-panel-launcher"
+        className="shell-panel shell-panel-launcher backdrop-filter"
         role="dialog"
         aria-label="Launcher"
         onClick={(event) => event.stopPropagation()}

@@ -21,7 +21,7 @@ describe("Dock", () => {
     expect(screen.getByRole("button", { name: "Terminal" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Editor" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Applications" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Domains" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Port Manager" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Databases" })).not.toBeInTheDocument();
   });
 

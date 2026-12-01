@@ -170,10 +170,10 @@ export function Window({ window: win, children }: { window: WindowState; childre
       aria-label={title}
       aria-modal="false"
       aria-hidden={win.minimized}
-      className={`ncs-window-glass absolute flex flex-col overflow-hidden ${
+      className={`ncs-window-glass backdrop-filter absolute flex flex-col overflow-hidden ${
         win.maximized
           ? "inset-0 h-full w-full rounded-none border-0 shadow-none"
-          : `rounded-[12px] border ${focused ? "ring-1 ring-white/14" : ""}`
+          : `rounded-[12px] border ${focused ? "ncs-window-focused" : ""}`
       }`}
       style={
         win.maximized

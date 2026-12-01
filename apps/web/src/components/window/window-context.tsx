@@ -13,7 +13,16 @@ import { APP_META, type AppId, type WindowChrome } from "@/src/data/apps";
 import { getFileType } from "@/src/lib/files/file-type";
 import { desktopBounds, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from "@/src/lib/desktop";
 
+import type { ContextSnapshot } from "@/src/lib/ai-context";
+
 export type WindowPayload = {
+  widgetId?: string;
+  widgetName?: string;
+  settingsSection?: "general" | "ai";
+  settingsRequestId?: string;
+  aiRequestId?: string;
+  terminalRequestId?: string;
+  aiContext?: ContextSnapshot;
   serverId?: string;
   serverName?: string;
   filePath?: string;
@@ -438,6 +447,8 @@ export function createWindowId(app: AppId, payload?: WindowPayload) {
 
 function windowId(app: AppId, payload?: WindowPayload) {
   const serverId = payload?.serverId;
+  if (app === "widget" && payload?.widgetId) return `widget:${payload.widgetId}`;
+  if (app === "ai" && payload?.aiRequestId) return `ai:${payload.aiRequestId}`;
   if (app === "editor" && payload?.filePath) return editorWindowId(payload.filePath, serverId);
   if (app === "viewer" && payload?.filePath) {
     const kind = payload.infoOnly || payload.isDirectory ? "info" : "file";
@@ -452,6 +463,7 @@ function windowId(app: AppId, payload?: WindowPayload) {
 }
 
 function windowTitle(app: AppId, payload?: WindowPayload) {
+  if (app === "widget") return payload?.widgetName || "Widget";
   const name = payload?.serverName;
   if (app === "files") return name ? `Files — ${name}` : "Files";
   if (app === "terminal") return "Terminal";

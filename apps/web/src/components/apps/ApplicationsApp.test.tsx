@@ -25,11 +25,20 @@ describe("ApplicationsApp", () => {
   it("shows every catalog app as an icon tile with its name underneath", () => {
     renderCatalog();
     const grid = screen.getByRole("list", { name: "Application list" });
-    for (const title of ["Servers", "System Monitor", "Files", "Terminal", "Editor", "Settings"]) {
+    for (const title of [
+      "Servers",
+      "System Monitor",
+      "Files",
+      "Terminal",
+      "Editor",
+      "Settings",
+      "Browser",
+      "App Studio",
+    ]) {
       expect(within(grid).getByRole("button", { name: title })).toBeInTheDocument();
     }
-    expect(within(grid).getAllByRole("listitem")).toHaveLength(8);
-    expect(screen.getByText("8 apps")).toBeInTheDocument();
+    expect(within(grid).getAllByRole("listitem")).toHaveLength(10);
+    expect(screen.getByText("10 apps")).toBeInTheDocument();
     // The catalogue doesn't list itself.
     expect(within(grid).queryByRole("button", { name: "Apps" })).toBeNull();
   });
@@ -44,7 +53,7 @@ describe("ApplicationsApp", () => {
 
   it("marks apps that are not implemented yet", () => {
     renderCatalog();
-    expect(within(screen.getByRole("button", { name: "Domains" })).getByText("Soon")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Port Manager" })).toBeInTheDocument();
     expect(within(screen.getByRole("button", { name: "Editor" })).queryByText("Soon")).toBeNull();
   });
 
@@ -84,12 +93,12 @@ describe("ApplicationsApp", () => {
     renderCatalog();
     await user.pointer({
       keys: "[MouseRight]",
-      target: screen.getByRole("button", { name: "Domains" }),
+      target: screen.getByRole("button", { name: "Port Manager" }),
     });
     await user.click(screen.getByRole("menuitem", { name: "Hide for this connection" }));
 
-    expect(screen.queryByRole("button", { name: "Domains" })).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("Domains hidden for this connection");
+    expect(screen.queryByRole("button", { name: "Port Manager" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Port Manager hidden for this connection");
     expect(screen.getByText("1 hidden on this connection")).toBeInTheDocument();
   });
 

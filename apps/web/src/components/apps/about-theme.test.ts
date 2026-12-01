@@ -25,3 +25,17 @@ describe("About text contrast", () => {
     expect(ABOUT_INK.muted).toBeGreaterThan(ABOUT_INK.faint);
   });
 });
+
+it("keeps light-mode Info text readable on its light surfaces", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync("app/globals.css", "utf8");
+  const light = css.match(/html\[data-theme="light"\] \.ncs-about\s*\{([^}]+)\}/)?.[1];
+  expect(light).toBeDefined();
+  for (const level of Object.keys(ABOUT_INK)) {
+    const color = light!.match(new RegExp(`--ncs-about-${level}:\\s*(#[0-9a-f]+)`))?.[1];
+    expect(color).toBeDefined();
+    for (const surface of ["#ffffff", "#f6f6f7", "#e8e8eb"]) {
+      expect(contrastRatio(hexToRgb(color!), hexToRgb(surface))).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});

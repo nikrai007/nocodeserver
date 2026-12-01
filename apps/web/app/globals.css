@@ -179,6 +179,11 @@ body {
   -webkit-backdrop-filter: blur(18px) saturate(1.2);
 }
 
+.ncs-window-focused {
+  outline: 1px solid color-mix(in srgb, var(--app-title) 22%, transparent);
+  outline-offset: -1px;
+}
+
 .ncs-terminal {
   background: rgba(10, 10, 12, 0.82);
 }
@@ -1018,6 +1023,20 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-sans), sans-serif;
 }
 
+.ncs-workloads {
+  container-type: inline-size;
+}
+
+@container (max-width: 850px) {
+  .ncs-workloads-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ncs-workloads-detail {
+    display: none;
+  }
+}
+
 .ncs-finder-sidebar {
   background: var(--finder-sidebar);
   border-right: 1px solid var(--finder-hairline);
@@ -1821,4 +1840,323 @@ html[data-compact="true"] .shell-panel {
 }
 html[data-motion="reduced"] .shell-panel {
   backdrop-filter: none;
+}
+
+/* Current deliberately inherits each appearance's existing material. Glass is
+   the only additive surface mode, shared by every shell and app. */
+html {
+  --glass-base: #0c1017;
+  --glass-text: #f4f7fb;
+  --glass-muted: #b6c0cc;
+  --glass-alpha: calc(88% - var(--glass-intensity, 0.72) * 34%);
+  --glass-layer-alpha: calc(var(--glass-alpha) + 12%);
+  --glass-blur: calc(8px + var(--glass-intensity, 0.72) * 16px);
+  --glass-sat: var(--glass-saturation, 1.6);
+  --glass-toned-base: color-mix(
+    in srgb,
+    var(--glass-base),
+    var(--shell-primary, #d0bcff) var(--glass-tint, 14%)
+  );
+  --glass-material: color-mix(in srgb, var(--glass-toned-base) var(--glass-alpha), transparent);
+  --glass-layer: color-mix(in srgb, var(--glass-toned-base) var(--glass-layer-alpha), transparent);
+  --glass-control: color-mix(in srgb, var(--glass-text) 10%, transparent);
+  --glass-border: color-mix(in srgb, var(--glass-text) 18%, transparent);
+  --glass-highlight: calc(0.04 + var(--glass-edge, 0.62) * 0.1);
+  --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+
+html[data-theme="light"][data-glass-tone="auto"],
+html[data-glass-tone="light"] {
+  --glass-base: #f7fafc;
+  --glass-text: #18212b;
+  --glass-muted: #4d5b68;
+}
+
+html[data-glass-tone="black"] {
+  --glass-base: #070a0f;
+  --glass-text: #f4f7fb;
+  --glass-muted: #b6c0cc;
+}
+
+html[data-surface="glass"][data-glass-tone="light"] .ncs-window-glass {
+  color-scheme: light;
+}
+
+html[data-surface="glass"][data-glass-tone="black"] .ncs-window-glass {
+  color-scheme: dark;
+}
+
+html[data-surface="glass"]
+  :is(.ncs-window-glass, .ncs-menu, .ncs-dock, .shell-panel, .shell-rail, .shell-launcher) {
+  --tw-backdrop-blur: blur(var(--glass-blur));
+  --tw-backdrop-saturate: saturate(var(--glass-sat));
+  --app-bg: var(--glass-material);
+  --app-bg-2: var(--glass-layer);
+  --app-sidebar: var(--glass-layer);
+  --app-fg: var(--glass-text);
+  --app-title: var(--glass-text);
+  --app-muted: var(--glass-muted);
+  --app-card: var(--glass-layer);
+  --app-input: var(--glass-control);
+  --app-border: var(--glass-border);
+  --app-hover: var(--glass-control);
+  --app-selected: color-mix(in srgb, var(--shell-primary, #d0bcff) 22%, var(--glass-layer));
+  --menu-bg: var(--glass-layer);
+  --menu-fg: var(--glass-text);
+  --menu-border: var(--glass-border);
+  --window-header: var(--glass-layer);
+  --window-border: var(--glass-border);
+  --window-title: var(--glass-text);
+  --finder-sidebar: var(--glass-layer);
+  --finder-toolbar: var(--glass-layer);
+  --finder-content: transparent;
+  --finder-hairline: var(--glass-border);
+  --finder-text: var(--glass-text);
+  --finder-muted: var(--glass-muted);
+  --finder-section: var(--glass-muted);
+  --finder-control: var(--glass-control);
+  --finder-control-border: var(--glass-border);
+  --finder-control-hover: color-mix(in srgb, var(--glass-text) 14%, transparent);
+  --finder-nav-hover: var(--glass-control);
+  --finder-nav-active: var(--app-selected);
+  --finder-tile-selected: var(--app-selected);
+  --finder-segment: var(--glass-control);
+  --finder-segment-active: var(--app-selected);
+  --finder-search: var(--glass-control);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  html[data-surface="glass"] .ncs-window-glass,
+  html[data-surface="glass"] .ncs-window-header,
+  html[data-surface="glass"] .ncs-glass-card,
+  html[data-surface="glass"] .ncs-card,
+  html[data-surface="glass"] .ncs-toolbar,
+  html[data-surface="glass"] .ncs-app-2,
+  html[data-surface="glass"] .ncs-menu,
+  html[data-surface="glass"] .ncs-dock,
+  html[data-surface="glass"] .ncs-sidebar,
+  html[data-surface="glass"] .shell-panel,
+  html[data-appearance="aura"][data-surface="glass"] .shell-rail,
+  html[data-appearance="aura"][data-surface="glass"] .shell-launcher {
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+    border-color: var(--glass-border);
+  }
+}
+
+html[data-surface="glass"] .ncs-window-glass {
+  background: var(--glass-material);
+  box-shadow:
+    inset 0 1px 0
+      color-mix(in srgb, var(--glass-text) calc(var(--glass-highlight) * 100%), transparent),
+    0 24px 80px rgba(0, 0, 0, 0.34);
+}
+
+html[data-surface="glass"] .ncs-window-header {
+  background: var(--glass-layer);
+  border-bottom-color: var(--glass-border);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  html[data-surface="glass"] .ncs-window-header {
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  }
+}
+
+html[data-surface="glass"] :is(.ncs-glass-card, .ncs-card, .ncs-toolbar, .ncs-app-2) {
+  background: var(--glass-layer);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-text) 7%, transparent);
+}
+
+html[data-surface="glass"] :is(.ncs-input, .ncs-server-input) {
+  background: var(--glass-control);
+  border-color: var(--glass-border);
+  color: var(--glass-text);
+}
+
+html[data-surface="glass"] .ncs-sidebar,
+html[data-surface="glass"] .ncs-menu,
+html[data-surface="glass"] .shell-panel,
+html[data-appearance="aura"][data-surface="glass"] .shell-rail,
+html[data-appearance="aura"][data-surface="glass"] .shell-launcher {
+  background: var(--glass-material);
+  border-color: var(--glass-border);
+}
+
+html[data-surface="glass"] .ncs-window-glass :is(.ncs-title, .ncs-app) {
+  color: var(--glass-text);
+}
+
+html[data-surface="glass"] .ncs-window-glass .ncs-muted {
+  color: var(--glass-muted);
+}
+
+/* Utility colors authored for a dark-only desktop must follow the chosen
+   material tone too, including black glass while the OS theme is light. */
+html[data-surface="glass"] .ncs-window-glass [class*="text-white"] {
+  color: var(--glass-muted) !important;
+}
+
+html[data-surface="glass"] .ncs-window-glass [class*="bg-white/"] {
+  background-color: var(--glass-control) !important;
+}
+
+html[data-surface="glass"] .ncs-window-glass [class*="border-white/"] {
+  border-color: var(--glass-border) !important;
+}
+
+html[data-compact="true"] .shell-tiles,
+html[data-compact="true"] .shell-swatches {
+  gap: 6px;
+}
+
+.shell-surface-mode {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  border: 1px solid var(--app-border);
+  background: var(--app-bg-2);
+}
+
+.shell-surface-mode button {
+  min-height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.shell-surface-mode button[aria-checked="true"] {
+  background: var(--app-selected);
+  color: var(--app-title);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.shell-glass-controls {
+  display: grid;
+  gap: 6px;
+}
+
+.shell-glass-controls label {
+  display: grid;
+  grid-template-columns: 78px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  color: var(--app-muted);
+  font-size: 11px;
+}
+
+.shell-glass-controls input[type="range"] {
+  width: 100%;
+  max-width: none;
+  accent-color: var(--shell-primary);
+}
+
+.shell-glass-controls output {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--app-muted);
+}
+
+.shell-glass-tone {
+  display: grid;
+  gap: 6px;
+  color: var(--app-muted);
+  font-size: 11px;
+}
+
+.shell-glass-tone > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.shell-glass-tone button {
+  min-height: 32px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-muted);
+  cursor: pointer;
+}
+
+.shell-glass-tone button[aria-checked="true"] {
+  background: var(--app-selected);
+  color: var(--app-title);
+}
+
+.shell-glass-advanced {
+  border-top: 1px solid var(--app-border);
+  padding-top: 8px;
+}
+
+.shell-glass-advanced summary {
+  color: var(--app-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.shell-glass-advanced[open] summary {
+  margin-bottom: 8px;
+}
+
+.shell-glass-advanced label + label {
+  margin-top: 6px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-surface="glass"] .ncs-window-glass,
+  html[data-surface="glass"] .ncs-glass-card,
+  html[data-surface="glass"] .ncs-menu,
+  html[data-surface="glass"] .ncs-dock,
+  html[data-surface="glass"] .ncs-sidebar,
+  html[data-surface="glass"] .shell-panel,
+  html[data-appearance="aura"][data-surface="glass"] .shell-rail,
+  html[data-appearance="aura"][data-surface="glass"] .shell-launcher {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--glass-base);
+  }
+}
+
+/* Info-only theme and logo treatment. */
+.ncs-about {
+  --ncs-about-surface: #1a1b1f;
+}
+html[data-theme="light"] .ncs-about {
+  --ncs-about-title: #17191e;
+  --ncs-about-body: #343942;
+  --ncs-about-muted: #515965;
+  --ncs-about-faint: #59616d;
+  --ncs-about-surface: #ffffff;
+}
+.ncs-about .ncs-stone {
+  background: var(--app-card);
+  border-color: var(--app-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.ncs-about .ncs-stone::before {
+  display: none;
+}
+.ncs-about .ncs-lockup {
+  flex-direction: column;
+  gap: 8px;
+  width: 120px;
+  padding: 12px 10px;
+  color: #f5f5f7;
+  background: radial-gradient(ellipse at top, #303640, #101216 75%);
+}
+.ncs-about .ncs-lockup img {
+  mix-blend-mode: screen;
+}
+.ncs-about a:focus-visible {
+  outline: 2px solid var(--app-title);
+  outline-offset: 4px;
 }

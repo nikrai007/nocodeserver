@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { WidgetCatalog } from "@/src/components/studio/WidgetCatalog";
 import { Search } from "lucide-react";
 import { useWindowManager } from "@/src/components/window/window-context";
 import { CATALOG_APP_IDS, APP_META, type AppId } from "@/src/data/apps";
@@ -77,6 +78,7 @@ export function ApplicationsApp() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">
+        <WidgetCatalog query={query} />
         {apps.length === 0 ? (
           <div className="flex flex-col items-center gap-3 px-2 py-10 text-center">
             <p className="text-[12px] ncs-finder-muted">No apps match that name.</p>

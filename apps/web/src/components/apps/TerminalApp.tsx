@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import "@xterm/xterm/css/xterm.css";
 import { Plus, X } from "lucide-react";
-import type { WindowPayload } from "@/src/components/window/window-context";
+import { useWindowManager, type WindowPayload } from "@/src/components/window/window-context";
 import { wsUrl } from "@/src/lib/api/origin";
 import { getInjectedDesktopConfig, localAuthWSProtocols } from "@/src/lib/runtime/config";
 import { ServerIcon } from "@/src/components/servers/ServerIcon";
 import { useSession } from "@/src/lib/session";
 import { isSampleServer } from "@/src/lib/sample-servers";
 import type { Server } from "@/src/lib/servers";
+
+import { selectionContext } from "@/src/lib/ai-context";
 
 function quotePath(value: string) {
   return `'${value.replaceAll("'", `'\\''`)}'`;
@@ -37,14 +39,18 @@ function openableServers(servers: Server[]) {
 export function TerminalApp({ payload }: { payload?: WindowPayload }) {
   const { servers, connectServer } = useSession();
   const connected = openableServers(servers);
-  const payloadKey = `${payload?.serverId ?? ""}:${payload?.cwd ?? ""}`;
+  const payloadKey = `${payload?.serverId ?? ""}:${payload?.cwd ?? ""}:${payload?.terminalRequestId ?? ""}`;
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [openedKey, setOpenedKey] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
 
-  if (openedKey === null && connected.length > 0) {
+  if (
+    openedKey === null &&
+    connected.length > 0 &&
+    (!payload?.serverId || connected.some((server) => server.id === payload.serverId))
+  ) {
     const preferred = connected.find((server) => server.id === payload?.serverId) ?? connected[0];
     const tab = makeTab(
       preferred.id,
@@ -58,6 +64,8 @@ export function TerminalApp({ payload }: { payload?: WindowPayload }) {
       const tab = makeTab(payload.serverId, payload.cwd);
       setTabs((current) => [...current, tab]);
       setActiveId(tab.id);
+    } else {
+      setActiveId(null);
     }
     setOpenedKey(payloadKey);
   }
@@ -187,6 +195,13 @@ export function TerminalApp({ payload }: { payload?: WindowPayload }) {
             />
           );
         })}
+        {payload?.serverId &&
+        !connected.some((item) => item.id === payload.serverId) &&
+        activeId === null ? (
+          <p role="status" className="p-6 text-center text-sm text-white/70">
+            Requested server is unavailable. No other server was selected automatically.
+          </p>
+        ) : null}
         {tabs.length === 0 ? (
           <div className="flex h-full items-center justify-center px-8 text-center text-[13px] leading-5 text-white/60">
             {connected.length === 0
@@ -213,7 +228,9 @@ function TerminalSession({
   const host = useRef<HTMLDivElement>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const fitRef = useRef<{ fit: () => void } | null>(null);
-  const termRef = useRef<{ cols: number; rows: number } | null>(null);
+  const termRef = useRef<import("@xterm/xterm").Terminal | null>(null);
+  const { openWindow } = useWindowManager();
+  const [aiNotice, setAiNotice] = useState("");
   const [status, setStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -411,6 +428,33 @@ function TerminalSession({
               ? `Connected to ${serverName}`
               : error || "Terminal disconnected"}
         </span>
+        <button
+          type="button"
+          disabled={status !== "connected"}
+          className="rounded-md bg-white/10 px-2 py-1 text-white disabled:opacity-40"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            try {
+              const snapshot = selectionContext(
+                "terminal-selection",
+                termRef.current?.getSelection() || "",
+                serverId,
+                serverName,
+              );
+              openWindow("ai", {
+                serverId,
+                serverName,
+                aiRequestId: crypto.randomUUID(),
+                aiContext: snapshot,
+              });
+              setAiNotice("");
+            } catch (error) {
+              setAiNotice(error instanceof Error ? error.message : "Unable to capture selection");
+            }
+          }}
+        >
+          Ask AI about selection
+        </button>
         {status !== "connected" ? (
           <button
             type="button"
@@ -425,6 +469,11 @@ function TerminalSession({
           </button>
         ) : null}
       </div>
+      {aiNotice && (
+        <p role="status" className="px-3 text-xs text-white/80">
+          {aiNotice}
+        </p>
+      )}
       <div ref={host} className="min-h-0 flex-1 px-2 pb-2" />
     </div>
   );

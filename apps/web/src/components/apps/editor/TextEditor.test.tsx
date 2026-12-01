@@ -71,6 +71,9 @@ function OpenEditor() {
         Close window
       </button>
       <EditorApp payload={payload} windowId={id} />
+      <output data-testid="ai-handoff">
+        {JSON.stringify(windows.find((w) => w.app === "ai")?.payload || null)}
+      </output>
     </>
   );
 }
@@ -110,6 +113,29 @@ describe("TextEditor", () => {
     vi.clearAllMocks();
     stubLayout();
     writeFileMock.mockResolvedValue({ status: "ok" });
+  });
+
+  it("shares only the selected editor text without saving or reading another file", async () => {
+    readFileMock.mockResolvedValue({
+      path: "/etc/app.conf",
+      content: "selected\nnot-selected-secret",
+      writable: true,
+    });
+    renderEditor();
+    const area = await screen.findByLabelText("Contents of app.conf");
+    const view = viewOf(area);
+    act(() => view.dispatch({ selection: { anchor: 0, head: 8 } }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask AI about selection" }));
+    const handoff = JSON.parse(screen.getByTestId("ai-handoff").textContent!);
+    expect(handoff.aiContext).toMatchObject({
+      text: "selected",
+      source: "editor-selection",
+      serverId: "srv-1",
+      path: "/etc/app.conf",
+    });
+    expect(JSON.stringify(handoff)).not.toContain("not-selected-secret");
+    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(readFileMock).toHaveBeenCalledTimes(1);
   });
 
   it("loads the file and saves with Cmd+S, keeping CRLF and clearing the unsaved marker", async () => {
@@ -265,13 +291,13 @@ describe("TextEditor without a file", () => {
 
     // The picker lists folders from the server's home and skips files.
     await userEvent.click(await screen.findByRole("button", { name: "projects" }));
-    await waitFor(() => expect(listFilesMock).toHaveBeenCalledWith("srv-1", "/home/deploy/projects"));
+    await waitFor(() =>
+      expect(listFilesMock).toHaveBeenCalledWith("srv-1", "/home/deploy/projects"),
+    );
 
     await userEvent.clear(screen.getByLabelText("File name"));
     await userEvent.type(screen.getByLabelText("File name"), "hello.txt");
-    expect(
-      await screen.findByText("/home/deploy/projects/hello.txt"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("/home/deploy/projects/hello.txt")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Save file" }));
 

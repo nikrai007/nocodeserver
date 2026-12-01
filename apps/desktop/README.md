@@ -84,7 +84,7 @@ Each launch:
 
 1. Tauri generates a random token
 2. Go listens on `127.0.0.1:<dynamic-port>` only (`NOCODE_DESKTOP=1` forces loopback)
-3. HTTP requires `X-NoCode Server-Local-Token`
+3. HTTP requires `X-NCS-Local-Token`
 4. WebSocket prefers `Sec-WebSocket-Protocol: nocodeserver-local.<token>`
 5. Media/download URLs may use `localToken` query (headers unavailable)
 6. The UI receives origin + token via `get_runtime_config` (memory only)

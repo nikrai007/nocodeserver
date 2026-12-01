@@ -1,0 +1,81 @@
+# Standalone alternative to docker-compose.yml; do not merge both files.
+name: nocodeserver
+
+services:
+  web:
+    image: nocodeserver-web:prod
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      target: runner
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      SERVER_INTERNAL_URL: http://server:8080
+    depends_on:
+      - server
+    networks:
+      - nocodeserver-network
+    restart: unless-stopped
+
+  server:
+    image: nocodeserver-server:prod
+    build:
+      context: ../..
+      dockerfile: apps/server/Dockerfile
+      target: runner
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3100}:8080"
+    environment:
+      HTTP_PORT: "8080"
+      NOCODE_WEB_UI_URL: http://web:3000
+      NOCODE_WEB_AUTH_USER: ${NOCODE_WEB_AUTH_USER:?Set an NCS login username}
+      NOCODE_WEB_AUTH_PASSWORD: ${NOCODE_WEB_AUTH_PASSWORD:?Set an NCS login password of at least 16 characters}
+      NOCODE_AI_EXECUTION_ENABLED: ${NOCODE_AI_EXECUTION_ENABLED:-0}
+      NOCODE_AI_EXECUTION_PRINCIPAL_HEADER: ${NOCODE_AI_EXECUTION_PRINCIPAL_HEADER:-}
+      NOCODE_AI_EXECUTION_POLICY: ${NOCODE_AI_EXECUTION_POLICY:-}
+      NOCODE_AI_ENABLED: ${NOCODE_AI_ENABLED:-1}
+      NOCODE_AI_TRUSTED_PROXY: ${NOCODE_AI_TRUSTED_PROXY:-0}
+      NOCODE_AI_ALLOWED_HOSTS: ${NOCODE_AI_ALLOWED_HOSTS:-api.openai.com,kiraai.vn}
+      NOCODE_AI_ALLOWED_ORIGINS: ${NOCODE_AI_ALLOWED_ORIGINS:-}
+      NOCODE_LOG_MAX_MB: ${NOCODE_LOG_MAX_MB:-10}
+      NOCODE_LOG_BACKUPS: ${NOCODE_LOG_BACKUPS:-3}
+      NOCODE_LOG_PATH: ${NOCODE_LOG_PATH:-}
+      NOCODE_CREDENTIAL_ENCRYPTION_KEY: ${NOCODE_CREDENTIAL_ENCRYPTION_KEY:-}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-nocodeserver}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-example_password}
+      POSTGRES_DB: ${POSTGRES_DB:-nocodeserver}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - nocodeserver-network
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nocodeserver}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-example_password}
+      POSTGRES_DB: ${POSTGRES_DB:-nocodeserver}
+    volumes:
+      - nocodeserver-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - nocodeserver-network
+    restart: unless-stopped
+
+networks:
+  nocodeserver-network:
+    name: nocodeserver-network
+
+volumes:
+  nocodeserver-postgres-data:
+    name: nocodeserver-postgres-data-v19

@@ -214,12 +214,7 @@ export function FilesMacIcon({ className }: MacIconProps) {
           fill={`url(#${front})`}
           fillOpacity="0.55"
         />
-        <path
-          d="M28 56h72v5H28Z"
-          fill="#000000"
-          fillOpacity="0.18"
-          pointerEvents="none"
-        />
+        <path d="M28 56h72v5H28Z" fill="#000000" fillOpacity="0.18" pointerEvents="none" />
         <path
           className="ncs-folder-front"
           d="M28 55h72c4.4 0 8 3.6 8 8v26c0 5.5-4.5 10-10 10H38c-5.5 0-10-4.5-10-10V63c0-4.4 3.6-8 8-8Z"
@@ -235,12 +230,7 @@ export function FilesMacIcon({ className }: MacIconProps) {
           <path d="M38 90h16" />
         </g>
         <circle cx="86" cy="85" r="6" fill="#1B1F24" fillOpacity="0.24" />
-        <path
-          d="M30 68h68v1.5H30Z"
-          fill="#FFFFFF"
-          fillOpacity="0.4"
-          pointerEvents="none"
-        />
+        <path d="M30 68h68v1.5H30Z" fill="#FFFFFF" fillOpacity="0.4" pointerEvents="none" />
       </svg>
     </span>
   );
@@ -297,12 +287,7 @@ export function TerminalMacIcon({ className }: MacIconProps) {
         />
         <rect x="17" y="24" width="94" height="80" rx="12" fill="#04060A" fillOpacity="0.55" />
         <rect x="20" y="27" width="88" height="74" rx="9.5" fill={`url(#${glass})`} />
-        <path
-          d="M20 36.5h88"
-          stroke="#F7F7F4"
-          strokeOpacity="0.12"
-          strokeWidth="1.4"
-        />
+        <path d="M20 36.5h88" stroke="#F7F7F4" strokeOpacity="0.12" strokeWidth="1.4" />
         <g fill="#F7F7F4" fillOpacity="0.28">
           <circle cx="27.5" cy="32" r="2" />
           <circle cx="34" cy="32" r="2" />
@@ -354,7 +339,15 @@ export function TerminalMacIcon({ className }: MacIconProps) {
           rx="1.4"
           fill={ink}
         />
-        <rect className="ncs-term-cursor" x="72.5" y="55" width="5" height="10.6" rx="1.6" fill={`url(#${caret})`} />
+        <rect
+          className="ncs-term-cursor"
+          x="72.5"
+          y="55"
+          width="5"
+          height="10.6"
+          rx="1.6"
+          fill={`url(#${caret})`}
+        />
         <g fill="#F7F7F4" fillOpacity="0.16">
           <rect x="29" y="78" width="31" height="4" rx="2" />
           <rect x="29" y="86.5" width="19" height="4" rx="2" />
@@ -437,7 +430,15 @@ export function MonitorMacIcon({ className, cpuUsage = 0 }: MacIconProps) {
           />
         </g>
         <circle cx="64" cy="64" r="17" fill="#0B0F13" fillOpacity="0.55" />
-        <circle cx="64" cy="64" r="17" fill="none" stroke="#F7F7F4" strokeOpacity="0.32" strokeWidth="2" />
+        <circle
+          cx="64"
+          cy="64"
+          r="17"
+          fill="none"
+          stroke="#F7F7F4"
+          strokeOpacity="0.32"
+          strokeWidth="2"
+        />
         <circle cx="64" cy="64" r="6" fill="#EAFBF1" />
       </svg>
     </span>
@@ -585,15 +586,7 @@ export function EditorMacIcon({ className }: MacIconProps) {
             fill="#FFFFFF"
           />
         </g>
-        <rect
-          x="33"
-          y="103"
-          width="26"
-          height="3"
-          rx="1.5"
-          fill="#F7F7F4"
-          opacity="0.18"
-        />
+        <rect x="33" y="103" width="26" height="3" rx="1.5" fill="#F7F7F4" opacity="0.18" />
       </svg>
     </span>
   );

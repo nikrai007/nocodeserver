@@ -17,6 +17,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/server 
 FROM gcr.io/distroless/static-debian12:nonroot AS runner
 WORKDIR /
 COPY --from=build /out/server /server
+COPY third_party/waveterm /licenses/waveterm
 USER nonroot:nonroot
 EXPOSE 8080
 ENTRYPOINT ["/server"]

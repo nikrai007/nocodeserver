@@ -17,7 +17,12 @@ var schemaFS embed.FS
 // Version 1: servers + server_credentials (+ schema_migrations bookkeeping).
 // Version 2: servers.logo, kept so older databases still open.
 // Version 3: servers.icon_id and servers.custom_icon. Icon bytes live on disk.
-const CurrentSchemaVersion = 3
+// Version 4: encrypted AI provider configuration in this same database.
+// Version 5: provider configuration revision for stale-chat protection.
+// Version 6: encrypted, server-scoped AI reference notes.
+// Version 7: approved diagnostic plans and metadata audit.
+// Version 8: encrypted installed declarative widgets in the same DB.
+const CurrentSchemaVersion = 9
 
 // Migrate applies pending schema migrations for the active storage backend.
 // It never drops user tables or recreates the database.
@@ -66,6 +71,61 @@ func MigrateBackend(ctx context.Context, sqlDB *sql.DB, backend StorageBackend) 
 		}
 	}
 
+	if applied < 4 {
+		if _, err := sqlDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ai_config (
+			id INTEGER PRIMARY KEY CHECK (id=1), endpoint TEXT NOT NULL,
+			model TEXT NOT NULL, encrypted_key TEXT NOT NULL
+		)`); err != nil {
+			return fmt.Errorf("add ai_config: %w", err)
+		}
+	}
+
+	if applied < 5 {
+		present, err := hasColumn(ctx, sqlDB, backend, "ai_config", "revision")
+		if err != nil { return err }
+		if !present {
+			if _, err := sqlDB.ExecContext(ctx, `ALTER TABLE ai_config ADD COLUMN revision TEXT NOT NULL DEFAULT ''`); err != nil {
+				return fmt.Errorf("add ai_config.revision: %w", err)
+			}
+		}
+	}
+
+ if applied < 6 {
+  if _,err := sqlDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ai_server_notes (
+   server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+   encrypted_notes TEXT NOT NULL, revision TEXT NOT NULL
+  )`); err != nil { return fmt.Errorf("add ai_server_notes: %w",err) }
+ }
+
+ if applied < 7 {
+  statements := []string{
+   `CREATE TABLE IF NOT EXISTS ai_execution_plans (
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL, target_id TEXT NOT NULL,
+    target_label TEXT NOT NULL, target_host TEXT NOT NULL, target_port INTEGER NOT NULL,
+    target_username TEXT NOT NULL, target_fingerprint TEXT NOT NULL,
+    provider_revision TEXT NOT NULL, policy TEXT NOT NULL, actions TEXT NOT NULL,
+    digest TEXT NOT NULL, status TEXT NOT NULL, created_at BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+    output_cipher TEXT NOT NULL DEFAULT '', error_code TEXT NOT NULL DEFAULT ''
+   )`,
+   `CREATE TABLE IF NOT EXISTS ai_execution_events (
+    id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, owner TEXT NOT NULL,
+    state TEXT NOT NULL, created_at BIGINT NOT NULL
+   )`,
+   `CREATE INDEX IF NOT EXISTS ai_execution_owner_idx ON ai_execution_plans(owner,created_at)`,
+   `CREATE INDEX IF NOT EXISTS ai_execution_event_age_idx ON ai_execution_events(created_at)`,
+  }
+  for _, statement := range statements {
+   if _, err := sqlDB.ExecContext(ctx, statement); err != nil { return fmt.Errorf("execution schema: %w", err) }
+  }
+ }
+
+ if applied < 8 {
+  if _,err:=sqlDB.ExecContext(ctx,`CREATE TABLE IF NOT EXISTS ai_widgets (id TEXT PRIMARY KEY, revision TEXT NOT NULL, encrypted_spec TEXT NOT NULL, updated_at BIGINT NOT NULL)`);err!=nil{return fmt.Errorf("widget schema: %w",err)}
+ }
+ if applied < 9 {
+  if _,err:=sqlDB.ExecContext(ctx,`CREATE TABLE IF NOT EXISTS ai_profiles (id TEXT PRIMARY KEY,name TEXT NOT NULL,endpoint TEXT NOT NULL,model TEXT NOT NULL,encrypted_key TEXT NOT NULL,revision TEXT NOT NULL)`);err!=nil{return fmt.Errorf("profile schema: %w",err)}
+ }
 	if err := recordVersion(ctx, sqlDB, backend, CurrentSchemaVersion); err != nil {
 		return err
 	}
@@ -95,8 +155,8 @@ func hasColumn(ctx context.Context, sqlDB *sql.DB, backend StorageBackend, table
 	var query string
 	var args []any
 	if backend == StorageSQLite {
-		query = `SELECT 1 FROM pragma_table_info('servers') WHERE name = ? LIMIT 1`
-		args = []any{column}
+		query = `SELECT 1 FROM pragma_table_info(?) WHERE name = ? LIMIT 1`
+		args = []any{table, column}
 	} else {
 		query = `SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2 LIMIT 1`
 		args = []any{table, column}

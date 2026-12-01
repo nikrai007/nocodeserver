@@ -6,14 +6,17 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"nocodeserver/server/internal/ai"
 	"nocodeserver/server/internal/api"
 	"nocodeserver/server/internal/archive"
 	"nocodeserver/server/internal/crypto"
 	"nocodeserver/server/internal/db"
 	"nocodeserver/server/internal/filesystem"
+	"nocodeserver/server/internal/logging"
 	"nocodeserver/server/internal/metrics"
 	"nocodeserver/server/internal/secrets"
 	"nocodeserver/server/internal/servers"
@@ -21,6 +24,11 @@ import (
 )
 
 func main() {
+	closeLog, err := logging.Configure(os.Getenv("NOCODE_LOG_PATH"))
+	if err != nil {
+		log.Fatal("unable to open consolidated log file")
+	}
+	defer closeLog()
 	addr := api.ListenAddr()
 	vault := secrets.EnvVault{}
 	rawKey, err := vault.EncryptionKey()
@@ -55,18 +63,27 @@ func main() {
 	pool := svc.Pool()
 	defer pool.DisconnectAll()
 
-	files := filesystem.New(pool)
+ aiStore := ai.NewStore(sqlDB, box)
+ executionService, executionAccess, stopExecutionMaintenance := setupExecution(sqlDB, box, svc, aiStore)
+ defer stopExecutionMaintenance()
+ if executionService != nil { defer executionService.Close() }
+ files := filesystem.New(pool)
 	handler := api.New(
 		svc,
 		metrics.NewCollector(pool),
 		files,
 		archive.New(pool, files.List),
 		terminal.New(pool),
-	).Handler()
+	).WithAI(ai.NewHandler(aiStore, ai.NewChatProvider(), func() bool {
+		return os.Getenv("NOCODE_AI_ENABLED") != "0" && (strings.TrimSpace(os.Getenv("NOCODE_LOCAL_AUTH_TOKEN")) != "" || os.Getenv("NOCODE_AI_TRUSTED_PROXY") == "1" || api.WebGatewayEnabled())
+	}).WithTargetResolver(func(ctx context.Context, id string) (string, bool, error) {
+  server, err := svc.Get(ctx, id)
+  return server.Name, server.Connected, err
+ }).WithExecution(executionService, executionAccess)).Handler()
 
 	httpServer := &http.Server{
 		Addr:              addr,
-		Handler:           handler,
+		Handler:           api.WithWebGateway(handler),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
