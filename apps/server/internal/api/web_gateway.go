@@ -32,6 +32,8 @@ func WithWebGateway(apiHandler http.Handler)http.Handler{
   }
   // Do not forward login credentials or a client-supplied principal downstream.
   r.Header.Del("Authorization");r.Header.Del("X-NCS-Operator");r.Header.Set("X-NCS-Operator",user)
+  // The verified gateway identity is carried in context, not trusted from the header.
+  r=r.WithContext(withIdentity(r.Context(),Identity{Name:user,Kind:IdentityGateway}))
   if strings.HasPrefix(r.URL.Path,"/api/")||strings.HasPrefix(r.URL.Path,"/ws/")||r.URL.Path=="/healthz"{apiHandler.ServeHTTP(w,r);return}
   proxy.ServeHTTP(w,r)
  })

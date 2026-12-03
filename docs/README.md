@@ -2,6 +2,13 @@
 
 Operator guides, architecture and contribution references for the web and desktop runtimes.
 
+## Two doc trees
+
+- **`NoCode Server/docs/`** (one level above this repository) is the **consolidated, canonical** set: tech stack, architecture, conventions, and per-feature guides including Port Manager, AI surfaces, and the full API/data/config reference. Start there for a complete picture.
+- **`docs/`** (this directory) holds implementation history, phase ledgers and release mechanics.
+
+See **[DOCUMENTATION-MAP.md](DOCUMENTATION-MAP.md)** for the full cross-reference and the sync rules.
+
 ## Start here
 
 | Audience | Recommended path |

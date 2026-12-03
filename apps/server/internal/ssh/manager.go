@@ -27,6 +27,8 @@ type Manager struct {
 	id   string
 	cfg  Config
 	auth AuthMethod
+	// Fixed by the owning pool before publication; never calls back into the pool.
+	authorize func(string) error
 
 	mu       sync.Mutex
 	client   *ssh.Client
@@ -36,6 +38,7 @@ type Manager struct {
 	err      string
 	dialing  bool
 	dialWait chan struct{}
+	generation uint64
 }
 
 func NewManager(cfg Config, auth AuthMethod) *Manager {
@@ -75,8 +78,16 @@ func (m *Manager) ConnectAsync() {
 }
 
 func (m *Manager) Ensure() (*ssh.Client, error) {
+	m.mu.Lock()
+	generation := m.generation
+	m.mu.Unlock()
 	for {
+		if err := m.checkAccess(); err != nil { return nil, err }
 		m.mu.Lock()
+		if generation != m.generation {
+			m.mu.Unlock()
+			return nil, fmt.Errorf("ssh connection was closed")
+		}
 		if m.client != nil {
 			client := m.client
 			m.mu.Unlock()
@@ -98,15 +109,20 @@ func (m *Manager) Ensure() (*ssh.Client, error) {
 		m.mu.Unlock()
 
 		client, err := Dial(cfg, auth)
+		if err == nil { err = m.checkAccess() }
 
 		m.mu.Lock()
 		m.dialing = false
 		close(wait)
 		m.dialWait = nil
-		if err != nil {
-			m.status = StatusError
-			m.err = PublicError(err)
+		if generation != m.generation || err != nil {
+			if generation == m.generation {
+				m.status = StatusError
+				m.err = PublicError(err)
+			}
 			m.mu.Unlock()
+			if client != nil { _ = client.Close() }
+			if err == nil { err = fmt.Errorf("ssh connection was closed") }
 			return nil, err
 		}
 		m.client = client
@@ -116,6 +132,16 @@ func (m *Manager) Ensure() (*ssh.Client, error) {
 		go m.watch(client)
 		return client, nil
 	}
+}
+
+func (m *Manager) checkAccess() error {
+	if m.authorize != nil {
+		if err := m.authorize(m.id); err != nil {
+			_ = m.Close()
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *Manager) watch(client *ssh.Client) {
@@ -135,6 +161,7 @@ func (m *Manager) Run(command string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer session.Close()
 
 	type result struct {
 		out []byte
@@ -142,16 +169,15 @@ func (m *Manager) Run(command string) ([]byte, error) {
 	}
 	done := make(chan result, 1)
 	go func() {
+		if err := m.checkAccess(); err != nil { done <- result{err: err}; return }
 		out, runErr := session.CombinedOutput(command)
 		done <- result{out, runErr}
 	}()
 
 	select {
 	case res := <-done:
-		_ = session.Close()
 		return res.out, res.err
 	case <-time.After(12 * time.Second):
-		_ = session.Close()
 		return nil, fmt.Errorf("timeout")
 	}
 }
@@ -172,6 +198,7 @@ func (m *Manager) Stream(ctx context.Context, command string, onLine func(string
 	}
 	stderr := &tailBuffer{limit: streamStderrLimit}
 	session.Stderr = stderr
+	if err := m.checkAccess(); err != nil { return nil, err }
 	if err := session.Start(command); err != nil {
 		return nil, err
 	}
@@ -233,6 +260,7 @@ func (b *tailBuffer) Bytes() []byte {
 func (m *Manager) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.generation++
 	if m.client == nil {
 		m.status = StatusOffline
 		return nil

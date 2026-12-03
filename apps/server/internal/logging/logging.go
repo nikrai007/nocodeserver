@@ -2,36 +2,109 @@
 package logging
 
 import (
- "fmt"
- "log"
- "os"
- "path/filepath"
- "strconv"
- "strings"
- "sync"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 )
 
+// Policy is the validated, effective logging configuration. It is the single
+// source of truth for both the configured sink and the read-only policy
+// endpoint, so reported values always match enforced behavior. It never
+// contains the configured file path.
+type Policy struct {
+	Destination string `json:"logDestination"`
+	RetentionScope string `json:"logRetentionScope"`
+	MaxMB       *int   `json:"logMaxMB"`
+	Backups     *int   `json:"logBackups"`
+}
+
+const (
+	defaultMaxMB   = 10
+	defaultBackups = 3
+)
+
+var (
+	activeMu sync.RWMutex
+	active   *Policy
+)
+
+// ResolvePolicy validates file settings in all modes, retaining startup validation.
+// Container retention is external and unknown; file settings never describe it.
+func ResolvePolicy(path string) (Policy, error) {
+	maxMB, err := setting("NOCODE_LOG_MAX_MB", defaultMaxMB, 1, 1024)
+	if err != nil {
+		return Policy{}, err
+	}
+	backups, err := setting("NOCODE_LOG_BACKUPS", defaultBackups, 0, 20)
+	if err != nil {
+		return Policy{}, err
+	}
+	if strings.TrimSpace(path) == "" {
+		return Policy{Destination: "container", RetentionScope: "external"}, nil
+	}
+	return Policy{Destination: "file", RetentionScope: "application", MaxMB: &maxMB, Backups: &backups}, nil
+}
+
+// ActivePolicy reports the sink and retention that Configure actually applied.
+// The admin policy endpoint uses this snapshot instead of re-reading the
+// environment, so a runtime env change cannot make the report disagree with the
+// running writer.
+func ActivePolicy() Policy {
+	activeMu.RLock()
+	current := active
+	activeMu.RUnlock()
+	if current != nil {
+		result := *current
+		if current.MaxMB != nil { value := *current.MaxMB; result.MaxMB = &value }
+		if current.Backups != nil { value := *current.Backups; result.Backups = &value }
+		return result
+	}
+	// No application-managed writer has been installed. Environment values alone
+	// do not establish an enforced sink or external retention policy.
+	return Policy{Destination: "container", RetentionScope: "external"}
+}
+
 // Configure uses one active log file and bounded archives in the same directory.
-// Empty path keeps the existing stderr/container sink. No feature-specific sinks.
+// Empty path keeps the existing stderr/container sink, whose retention is the
+// container logging driver's responsibility. No feature-specific sinks.
 func Configure(path string) (func(), error) {
- if path == "" { return func(){}, nil }
- maxMB, err := setting("NOCODE_LOG_MAX_MB", 10, 1, 1024)
- if err != nil { return nil, err }
- backups, err := setting("NOCODE_LOG_BACKUPS", 3, 0, 20)
- if err != nil { return nil, err }
- writer, err := newRotatingWriter(path, int64(maxMB)*1024*1024, backups)
- if err != nil { return nil, err }
- previous := log.Writer()
- log.SetOutput(writer)
- return func(){ log.SetOutput(previous); _ = writer.Close() }, nil
+	policy, err := ResolvePolicy(path)
+	if err != nil {
+		return nil, err
+	}
+	if policy.Destination == "container" {
+		activeMu.Lock()
+		active = &policy
+		activeMu.Unlock()
+		return func() {}, nil
+	}
+	writer, err := newRotatingWriter(path, int64(*policy.MaxMB)*1024*1024, *policy.Backups)
+	if err != nil {
+		return nil, err
+	}
+	previous := log.Writer()
+	log.SetOutput(writer)
+	activeMu.Lock()
+	active = &policy
+	activeMu.Unlock()
+	return func() { log.SetOutput(previous); _ = writer.Close() }, nil
 }
 
 func setting(name string, fallback, minimum, maximum int) (int, error) {
- raw := os.Getenv(name)
- if raw == "" { return fallback, nil }
- value, err := strconv.Atoi(raw)
- if err != nil || value < minimum || value > maximum { return 0, fmt.Errorf("invalid %s", name) }
- return value, nil
+	raw := os.Getenv(name)
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < minimum || value > maximum {
+		return 0, errors.New("invalid " + name + " (allowed " + strconv.Itoa(minimum) + ".." + strconv.Itoa(maximum) + ")")
+	}
+	return value, nil
 }
 
 type rotatingWriter struct {

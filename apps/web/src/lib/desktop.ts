@@ -19,7 +19,7 @@ export function desktopBounds() {
   return {
     width,
     height,
-    workHeight: Math.max(320, height - TOP_BAR_HEIGHT - DOCK_RESERVE),
-    fullscreenHeight: Math.max(320, height - TOP_BAR_HEIGHT),
+    workHeight: Math.max(1, height - TOP_BAR_HEIGHT - DOCK_RESERVE),
+    fullscreenHeight: Math.max(1, height - TOP_BAR_HEIGHT),
   };
 }

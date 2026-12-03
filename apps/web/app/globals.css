@@ -1021,6 +1021,36 @@ body {
 .ncs-finder {
   color: var(--finder-text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-sans), sans-serif;
+  container-type: inline-size;
+  container-name: ncs-finder;
+}
+
+/* Narrow windows show one pane at a time: list first, detail after selection. */
+.ncs-finder-mobile-bar {
+  display: none;
+}
+
+@container ncs-finder (max-width: 520px) {
+  .ncs-finder-sidebar {
+    width: 100%;
+    border-right: 0;
+  }
+
+  .ncs-finder-sidebar-header {
+    display: none;
+  }
+
+  .ncs-finder-mobile-bar {
+    display: flex;
+    height: 52px;
+    border-bottom: 1px solid var(--finder-hairline);
+    background: var(--finder-toolbar);
+  }
+
+  .ncs-finder[data-mobile-pane="list"] > .ncs-finder-panes > section,
+  .ncs-finder[data-mobile-pane="detail"] > .ncs-finder-panes > aside {
+    display: none;
+  }
 }
 
 .ncs-workloads {

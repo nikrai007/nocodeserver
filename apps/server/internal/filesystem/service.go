@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -48,6 +49,13 @@ func New(pool *sshx.Pool) *Service {
 }
 
 func (s *Service) client(serverID string) (*sftp.Client, error) {
+	return s.clientContext(context.Background(), serverID)
+}
+
+func (s *Service) clientContext(ctx context.Context, serverID string) (*sftp.Client, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(serverID) == "" {
 		return nil, fmt.Errorf("server id is required")
 	}
@@ -55,15 +63,66 @@ func (s *Service) client(serverID string) (*sftp.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sftp.NewClient(conn)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	session, err := conn.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = session.Close() })
+	ok := false
+	defer func() {
+		if !ok {
+			stop()
+			_ = session.Close()
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	input, err := session.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	output, err := session.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stderr, err := session.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	go func() { _, _ = io.Copy(io.Discard, stderr) }()
+	if err := session.RequestSubsystem("sftp"); err != nil {
+		return nil, err
+	}
+	// Closing stdin alone sends EOF and can wait forever for a blocked remote
+	// operation. Close this SSH channel, never the owner's shared SSH transport.
+	client, err := sftp.NewClientPipe(output, struct {
+		io.Writer
+		io.Closer
+	}{input, session})
+	if err != nil {
+		return nil, err
+	}
+	ok = true
+	return client, nil
 }
 
 func (s *Service) List(serverID, rawPath string) ([]Entry, error) {
+	return s.ListContext(context.Background(), serverID, rawPath)
+}
+
+func (s *Service) ListContext(ctx context.Context, serverID, rawPath string) ([]Entry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	cleaned, err := CleanPath(rawPath)
 	if err != nil {
 		return nil, err
 	}
-	client, err := s.client(serverID)
+	client, err := s.clientContext(ctx, serverID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +164,14 @@ func (s *Service) List(serverID, rawPath string) ([]Entry, error) {
 // Home returns the SSH user's home directory (the SFTP session's starting
 // directory), e.g. /root for root rather than /home/root.
 func (s *Service) Home(serverID string) (string, error) {
-	client, err := s.client(serverID)
+	return s.HomeContext(context.Background(), serverID)
+}
+
+func (s *Service) HomeContext(ctx context.Context, serverID string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	client, err := s.clientContext(ctx, serverID)
 	if err != nil {
 		return "", err
 	}
@@ -126,11 +192,18 @@ func (s *Service) Read(serverID, rawPath string) (string, error) {
 }
 
 func (s *Service) Preview(serverID, rawPath string) (Preview, error) {
+	return s.PreviewContext(context.Background(), serverID, rawPath)
+}
+
+func (s *Service) PreviewContext(ctx context.Context, serverID, rawPath string) (Preview, error) {
+	if err := ctx.Err(); err != nil {
+		return Preview{}, err
+	}
 	cleaned, err := CleanPath(rawPath)
 	if err != nil {
 		return Preview{}, err
 	}
-	client, err := s.client(serverID)
+	client, err := s.clientContext(ctx, serverID)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -165,6 +238,9 @@ func (s *Service) Preview(serverID, rawPath string) (Preview, error) {
 	// Opening for write without O_TRUNC or O_CREATE touches nothing, and answers with the
 	// server's real permission check (owner, group, ACLs, read-only mounts) for this SSH user.
 	writable := false
+	if err := ctx.Err(); err != nil {
+		return Preview{}, err
+	}
 	if probe, err := client.OpenFile(cleaned, os.O_WRONLY); err == nil {
 		writable = true
 		_ = probe.Close()
@@ -181,6 +257,13 @@ func (s *Service) Preview(serverID, rawPath string) (Preview, error) {
 }
 
 func (s *Service) Write(serverID, rawPath string, content []byte) error {
+	return s.WriteContext(context.Background(), serverID, rawPath, content)
+}
+
+func (s *Service) WriteContext(ctx context.Context, serverID, rawPath string, content []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	cleaned, err := CleanPath(rawPath)
 	if err != nil {
 		return err
@@ -191,11 +274,14 @@ func (s *Service) Write(serverID, rawPath string, content []byte) error {
 	if len(content) > 32<<20 {
 		return fmt.Errorf("file too large")
 	}
-	client, err := s.client(serverID)
+	client, err := s.clientContext(ctx, serverID)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	file, err := client.OpenFile(cleaned, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
@@ -203,10 +289,23 @@ func (s *Service) Write(serverID, rawPath string, content []byte) error {
 	}
 	defer file.Close()
 	_, err = file.Write(content)
-	return err
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return mapFSError(err)
+	}
+	return mapFSError(file.Close())
 }
 
 func (s *Service) Create(serverID, rawPath string) error {
+	return s.CreateContext(context.Background(), serverID, rawPath)
+}
+
+func (s *Service) CreateContext(ctx context.Context, serverID, rawPath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	cleaned, err := CleanPath(rawPath)
 	if err != nil {
 		return err
@@ -214,11 +313,14 @@ func (s *Service) Create(serverID, rawPath string) error {
 	if cleaned == "/" {
 		return fmt.Errorf("not a file")
 	}
-	client, err := s.client(serverID)
+	client, err := s.clientContext(ctx, serverID)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	file, err := client.OpenFile(cleaned, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return mapFSError(err)
@@ -227,15 +329,25 @@ func (s *Service) Create(serverID, rawPath string) error {
 }
 
 func (s *Service) Mkdir(serverID, rawPath string) error {
+	return s.MkdirContext(context.Background(), serverID, rawPath)
+}
+
+func (s *Service) MkdirContext(ctx context.Context, serverID, rawPath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	cleaned, err := CleanPath(rawPath)
 	if err != nil {
 		return err
 	}
-	client, err := s.client(serverID)
+	client, err := s.clientContext(ctx, serverID)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := client.Mkdir(cleaned); err != nil {
 		return mapFSError(err)
 	}
@@ -243,6 +355,13 @@ func (s *Service) Mkdir(serverID, rawPath string) error {
 }
 
 func (s *Service) Rename(serverID, fromRaw, toRaw string) error {
+	return s.RenameContext(context.Background(), serverID, fromRaw, toRaw)
+}
+
+func (s *Service) RenameContext(ctx context.Context, serverID, fromRaw, toRaw string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	from, err := CleanPath(fromRaw)
 	if err != nil {
 		return err
@@ -254,11 +373,14 @@ func (s *Service) Rename(serverID, fromRaw, toRaw string) error {
 	if from == "/" || to == "/" {
 		return fmt.Errorf("invalid path")
 	}
-	client, err := s.client(serverID)
+	client, err := s.clientContext(ctx, serverID)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := client.Rename(from, to); err != nil {
 		return mapFSError(err)
 	}
@@ -266,6 +388,13 @@ func (s *Service) Rename(serverID, fromRaw, toRaw string) error {
 }
 
 func (s *Service) Delete(serverID, rawPath string) error {
+	return s.DeleteContext(context.Background(), serverID, rawPath)
+}
+
+func (s *Service) DeleteContext(ctx context.Context, serverID, rawPath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	cleaned, err := CleanPath(rawPath)
 	if err != nil {
 		return err
@@ -273,7 +402,7 @@ func (s *Service) Delete(serverID, rawPath string) error {
 	if cleaned == "/" {
 		return fmt.Errorf("refusing to delete root")
 	}
-	client, err := s.client(serverID)
+	client, err := s.clientContext(ctx, serverID)
 	if err != nil {
 		return err
 	}
@@ -281,6 +410,9 @@ func (s *Service) Delete(serverID, rawPath string) error {
 	info, err := client.Stat(cleaned)
 	if err != nil {
 		return mapFSError(err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if info.IsDir() {
 		if err := client.RemoveDirectory(cleaned); err != nil {
@@ -295,12 +427,30 @@ func (s *Service) Delete(serverID, rawPath string) error {
 }
 
 func (s *Service) Download(serverID, rawPath string) (*sftp.File, os.FileInfo, *sftp.Client, error) {
+	return s.DownloadContext(context.Background(), serverID, rawPath)
+}
+
+// DownloadContext closes only this operation's SFTP channel on cancellation.
+// The callback stays registered until the caller's request context ends.
+func (s *Service) DownloadContext(ctx context.Context, serverID, rawPath string) (*sftp.File, os.FileInfo, *sftp.Client, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, err
+	}
 	cleaned, err := CleanPath(rawPath)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	client, err := s.client(serverID)
+	client, err := s.clientContext(ctx, serverID)
 	if err != nil {
+		return nil, nil, nil, err
+	}
+	success := false
+	defer func() {
+		if !success {
+			_ = client.Close()
+		}
+	}()
+	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, err
 	}
 	info, err := client.Stat(cleaned)
@@ -317,6 +467,7 @@ func (s *Service) Download(serverID, rawPath string) (*sftp.File, os.FileInfo, *
 		_ = client.Close()
 		return nil, nil, nil, mapFSError(err)
 	}
+	success = true
 	return file, info, client, nil
 }
 

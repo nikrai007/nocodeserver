@@ -1,5 +1,7 @@
 "use client";
 
+import { preferenceStorage } from "@/src/lib/preference-storage";
+
 import {
   createContext,
   useCallback,
@@ -31,7 +33,7 @@ function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.colorScheme = theme;
   try {
-    localStorage.setItem(STORAGE_KEY, theme);
+    preferenceStorage.setItem(STORAGE_KEY, theme);
   } catch {
     // Ignore private-mode storage failures.
   }

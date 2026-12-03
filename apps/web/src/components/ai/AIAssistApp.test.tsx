@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://ncs.example"}
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AIAssistApp } from "./AIAssistApp";
@@ -42,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 async function ready() {
   await waitFor(() => expect(screen.getByLabelText("Message AI")).not.toBeDisabled());
@@ -52,6 +54,33 @@ async function send() {
   await screen.findByText("Review this command");
 }
 describe("NCS Assist", () => {
+  it.each(["exhausted", "changed"])("keeps explicit platform chat selection and blocks further work when %s", async (outcome) => {
+    vi.stubEnv("NEXT_PUBLIC_NCS_AUTH_MODE", "oidc");
+    let sent = false;
+    const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
+      if (path.endsWith("profiles")) return Response.json({ profiles: [] });
+      if (path.endsWith("platform")) return Response.json({ available: !sent || outcome === "changed", revision: sent && outcome === "changed" ? "changed-revision" : "platform-revision", model: "managed-model", requestsRemaining: sent && outcome === "exhausted" ? 0 : 2 });
+      if (path.endsWith("chat")) { sent = true; return answer(); }
+      return Response.json(config);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<AIAssistApp />);
+    await waitFor(() => expect(screen.getByLabelText("Message AI")).not.toBeDisabled());
+    expect(fetcher.mock.calls.some(([path]) => path.endsWith("platform"))).toBe(false);
+    fireEvent.change(screen.getByLabelText("Chat model"), { target: { value: "platform" } });
+    await screen.findByText(/2 requests remaining/);
+    fireEvent.change(screen.getByLabelText("Message AI"), { target: { value: "Help" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("Review this command");
+    await waitFor(() => expect(screen.getByLabelText("Message AI")).toBeDisabled());
+    if (outcome === "changed") await screen.findByText(/Platform provider changed/);
+    else await screen.findByText(/0 requests remaining/);
+    expect(screen.getByLabelText("Chat model")).toHaveValue("platform");
+    expect(screen.getByRole("button", { name: "Review diagnostics" })).toBeDisabled();
+    const call = fetcher.mock.calls.find(([path]) => path.endsWith("chat"))!;
+    expect(JSON.parse(call[1]!.body as string)).toMatchObject({ profileId: "platform", configRevision: "platform-revision" });
+    expect(fetcher.mock.calls.some(([path]) => path.includes("config?profileId=platform"))).toBe(false);
+  });
   it("shares context only after explicit opt-in and never sends Auto", async () => {
     render(<AIAssistApp />);
     await ready();

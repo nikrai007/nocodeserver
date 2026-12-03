@@ -1,4 +1,5 @@
 import { apiUrl, getInjectedDesktopConfig, localAuthHeaderName } from "@/src/lib/runtime";
+import { hostedAuthEnabled, notifySessionExpired, expectedOwnerHeaders } from "@/src/lib/hosted-auth";
 
 export type AIConfig = {
   id?: string;
@@ -7,11 +8,26 @@ export type AIConfig = {
   endpoint: string;
   model: string;
   configured: boolean;
+  requestsRemaining?: number;
 };
 export type AIMessage = { role: "user" | "assistant"; content: string };
 
+// Platform credentials are never loaded through the personal configuration API.
+export async function loadAIConfig(profileId: string, signal: AbortSignal): Promise<AIConfig> {
+  if (profileId !== "platform") {
+    return (await aiFetch(profileId ? `config?profileId=${encodeURIComponent(profileId)}` : "config", { signal })).json();
+  }
+  if (!hostedAuthEnabled()) throw new Error("Platform AI requires hosted access.");
+  const value = await (await aiFetch("platform", { signal })).json();
+  if (typeof value.available !== "boolean" || typeof value.revision !== "string" || typeof value.model !== "string" || !Number.isSafeInteger(value.requestsRemaining) || value.requestsRemaining < 0 || (value.available && (!value.revision || !value.model || value.requestsRemaining === 0))) {
+    throw new Error("Unable to verify platform AI availability.");
+  }
+  return { id: "platform", name: "Platform AI", endpoint: "", model: value.model, revision: value.revision, configured: value.available, requestsRemaining: value.requestsRemaining };
+}
+
 export async function aiFetch(path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers);
+  const headers = expectedOwnerHeaders(`/api/ai/${path}`, init.headers);
+  const expectedOwner = headers.get("X-NCS-Expected-User");
   headers.set("Content-Type", "application/json");
   const token = getInjectedDesktopConfig()?.localAuthToken?.trim();
   if (token) headers.set(localAuthHeaderName(), token);
@@ -20,6 +36,7 @@ export async function aiFetch(path: string, init: RequestInit = {}) {
     headers,
     cache: "no-store",
     credentials: "same-origin",
+    ...(hostedAuthEnabled() ? { redirect: "error" as const } : {}),
     signal: init.signal
       ? AbortSignal.any([
           init.signal,
@@ -42,6 +59,7 @@ export async function aiFetch(path: string, init: RequestInit = {}) {
         ),
   });
   if (!response.ok) {
+    if (response.status === 401) notifySessionExpired(expectedOwner);
     let message = `AI request failed (${response.status})`;
     try {
       const body = await response.json();

@@ -13,6 +13,7 @@ import (
 	"nocodeserver/server/internal/ai"
 	"nocodeserver/server/internal/api"
 	"nocodeserver/server/internal/archive"
+	"nocodeserver/server/internal/auth"
 	"nocodeserver/server/internal/crypto"
 	"nocodeserver/server/internal/db"
 	"nocodeserver/server/internal/filesystem"
@@ -29,6 +30,15 @@ func main() {
 		log.Fatal("unable to open consolidated log file")
 	}
 	defer closeLog()
+	if err := api.ValidateDeploymentMode(); err != nil {
+		log.Fatalf("deployment mode: %v", err)
+	}
+	hosted := strings.EqualFold(strings.TrimSpace(os.Getenv("NCS_MODE")), "hosted")
+	if hosted {
+		if _, err := resolveHostedConfig(); err != nil {
+			log.Fatalf("hosted configuration: %v", err)
+		}
+	}
 	addr := api.ListenAddr()
 	vault := secrets.EnvVault{}
 	rawKey, err := vault.EncryptionKey()
@@ -56,34 +66,54 @@ func main() {
 		cancel()
 		log.Fatalf("migrate: %v", err)
 	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("NCS_MODE")), "local") {
+		if _, err := auth.EnsureLocalOwner(ctx, sqlDB); err != nil {
+			cancel()
+			log.Fatal("unable to initialize local identity")
+		}
+	}
 	cancel()
 
-	svc := servers.NewService(servers.NewSQLStoreBackend(sqlDB, backend), box)
-	svc.SetIconDir(servers.IconDirectory(cfg.SQLitePath))
-	pool := svc.Pool()
-	defer pool.DisconnectAll()
+	var handler http.Handler
+	if hosted {
+		var stopHosted func()
+		handler, stopHosted, err = setupHosted(context.Background(), sqlDB, backend, box)
+		if err != nil {
+			log.Fatal("unable to initialize hosted authentication; verify issuer and configuration")
+		}
+		defer stopHosted()
+	} else {
+		svc := servers.NewService(servers.NewSQLStoreBackend(sqlDB, backend), box)
+		svc.SetIconDir(servers.IconDirectory(cfg.SQLitePath))
+		pool := svc.Pool()
+		defer pool.DisconnectAll()
 
- aiStore := ai.NewStore(sqlDB, box)
- executionService, executionAccess, stopExecutionMaintenance := setupExecution(sqlDB, box, svc, aiStore)
- defer stopExecutionMaintenance()
- if executionService != nil { defer executionService.Close() }
- files := filesystem.New(pool)
-	handler := api.New(
-		svc,
-		metrics.NewCollector(pool),
-		files,
-		archive.New(pool, files.List),
-		terminal.New(pool),
-	).WithAI(ai.NewHandler(aiStore, ai.NewChatProvider(), func() bool {
-		return os.Getenv("NOCODE_AI_ENABLED") != "0" && (strings.TrimSpace(os.Getenv("NOCODE_LOCAL_AUTH_TOKEN")) != "" || os.Getenv("NOCODE_AI_TRUSTED_PROXY") == "1" || api.WebGatewayEnabled())
-	}).WithTargetResolver(func(ctx context.Context, id string) (string, bool, error) {
-  server, err := svc.Get(ctx, id)
-  return server.Name, server.Connected, err
- }).WithExecution(executionService, executionAccess)).Handler()
+		aiStore := ai.NewStore(sqlDB, box)
+		executionService, executionAccess, stopExecutionMaintenance := setupExecution(sqlDB, box, svc, aiStore)
+		defer stopExecutionMaintenance()
+		if executionService != nil {
+			defer executionService.Close()
+		}
+		files := filesystem.New(pool)
+		handler = api.New(
+			svc,
+			metrics.NewCollector(pool),
+			files,
+			archive.New(pool, files.List),
+			terminal.New(pool),
+		).WithAI(ai.NewHandler(aiStore, ai.NewChatProvider(), func() bool {
+			return os.Getenv("NOCODE_AI_ENABLED") != "0" && (strings.TrimSpace(os.Getenv("NOCODE_LOCAL_AUTH_TOKEN")) != "" || os.Getenv("NOCODE_AI_TRUSTED_PROXY") == "1" || api.WebGatewayEnabled())
+		}).WithTargetResolver(func(ctx context.Context, id string) (string, bool, error) {
+			server, err := svc.Get(ctx, id)
+			return server.Name, server.Connected, err
+		}).WithExecution(executionService, executionAccess)).Handler()
+
+		handler = api.WithWebGateway(handler)
+	}
 
 	httpServer := &http.Server{
 		Addr:              addr,
-		Handler:           api.WithWebGateway(handler),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}

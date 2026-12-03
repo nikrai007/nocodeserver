@@ -25,6 +25,7 @@ type Handler struct {
  executionAccess ExecutionAccess
 	store    *Store
 	provider Provider
+	platform *PlatformStore
 	enabled  func() bool
 	slots    chan struct{}
 	mu       sync.Mutex
@@ -33,6 +34,12 @@ type Handler struct {
 
 func NewHandler(store *Store, provider Provider, enabled func() bool) *Handler {
 	return &Handler{store: store, provider: provider, enabled: enabled, slots: make(chan struct{}, 2)}
+}
+
+// WithPlatform enables explicit platform chat/test selection only for an owned handler.
+func (h *Handler) WithPlatform(platform *PlatformStore) *Handler {
+	if h.store != nil && h.store.ownerID != "" { h.platform = platform }
+	return h
 }
 
 // WithTargetResolver validates identity and connection state without running remote commands.
@@ -65,6 +72,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
   }
 		return
 	}
+ if r.URL.Path=="/api/ai/config" && r.URL.Query().Get("profileId")=="platform" {fail(w,403,"platform configuration requires the administrator route");return}
  if r.URL.Path=="/api/ai/widgets"||strings.HasPrefix(r.URL.Path,"/api/ai/widgets/"){h.widgetRoute(w,r);return}
  if strings.HasPrefix(r.URL.Path,"/api/ai/execution/") { h.executionRoute(w,r); return }
 	switch {
@@ -198,7 +206,7 @@ type ChatInput struct {
 }
 
 func validateInput(in ChatInput) error {
- if !profileIDValid(in.ProfileID) || in.ProfileID == "new" { return errors.New("invalid chat profile") }
+ if (in.ProfileID != "platform" && !profileIDValid(in.ProfileID)) || in.ProfileID == "new" { return errors.New("invalid chat profile") }
 	if in.Mode != "assist" {
 		return errors.New("only Assist mode is available; execution is disabled")
 	}
@@ -250,9 +258,17 @@ func (h *Handler) chat(w http.ResponseWriter, r *http.Request, test bool) {
 		fail(w, 429, "AI is busy; wait or stop an active response")
 		return
 	}
-	c, key, err := h.store.LoadProfile(r.Context(),in.ProfileID)
+	var c Config
+	var key string
+	var err error
+	if in.ProfileID == "platform" {
+		if h.platform == nil { fail(w,403,"platform AI unavailable"); return }
+		c,key,err=h.platform.load(r.Context(),h.store.ownerID)
+	} else {
+		c,key,err=h.store.LoadProfile(r.Context(),in.ProfileID)
+	}
 	if err != nil {
-		fail(w, 500, "unable to load AI configuration")
+		if errors.Is(err,ErrPlatformUnavailable) { fail(w,403,"platform AI unavailable") } else { fail(w,503,"unable to load AI configuration") }
 		return
 	}
 	if !c.Configured {
@@ -308,6 +324,19 @@ func (h *Handler) chat(w http.ResponseWriter, r *http.Request, test bool) {
 	defer func() {
 		log.Printf("ai.request.finished request_id=%s mode=assist status=%s duration_ms=%d", requestID, status, time.Since(started).Milliseconds())
 	}()
+	var flusher http.Flusher
+	if !test {
+		var ok bool
+		flusher,ok=w.(http.Flusher)
+		if !ok { fail(w,500,"streaming unavailable"); return }
+	}
+	if in.ProfileID == "platform" {
+		// The same loaded revision must still be enabled at atomic admission.
+		if err:=h.platform.reserve(ctx,h.store.ownerID,c.Revision); err!=nil {
+			if errors.Is(err,ErrPlatformQuota) { fail(w,429,"platform AI unavailable or request allotment exhausted") } else { fail(w,503,"platform AI service unavailable") }
+			return
+		}
+	}
 	if test {
 		err = h.provider.Stream(ctx, c, key, messages, func(string) error { return nil })
 		if err != nil {
@@ -316,11 +345,6 @@ func (h *Handler) chat(w http.ResponseWriter, r *http.Request, test bool) {
 		}
 		status = "completed"
 		respond(w, 200, map[string]bool{"ok": true})
-		return
-	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		fail(w, 500, "streaming unavailable")
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

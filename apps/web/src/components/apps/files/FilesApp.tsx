@@ -1,5 +1,7 @@
 "use client";
 
+import { preferenceStorage } from "@/src/lib/preference-storage";
+
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ApiError } from "@/src/lib/api/client";
 import {
@@ -95,7 +97,7 @@ const VIEW_STORAGE_KEY = "nocodeserver-files-view";
 
 function readStoredView(): FilesView {
   try {
-    return localStorage.getItem(VIEW_STORAGE_KEY) === "list" ? "list" : "icons";
+    return preferenceStorage.getItem(VIEW_STORAGE_KEY) === "list" ? "list" : "icons";
   } catch {
     return "icons";
   }
@@ -915,7 +917,7 @@ export function FilesApp({ payload }: { payload?: WindowPayload }) {
   function changeView(next: FilesView) {
     setView(next);
     try {
-      localStorage.setItem(VIEW_STORAGE_KEY, next);
+      preferenceStorage.setItem(VIEW_STORAGE_KEY, next);
     } catch {
       // The view is a per-viewer convenience; ignore unavailable storage.
     }

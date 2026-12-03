@@ -146,7 +146,7 @@ function DesktopShell() {
         style={{ background: "var(--desktop-scrim)" }}
       />
       <TopBar />
-      <BrandSignature className="pointer-events-none absolute bottom-6 right-6 z-10" />
+      <BrandSignature className="pointer-events-none absolute bottom-6 right-6 z-10 hidden md:flex" />
       <div
         className={`absolute inset-x-0 top-8 bottom-0 ${fullscreen ? "z-40" : "z-20"}`}
         aria-label="Server desktop"

@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://ncs.example"}
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AISettings } from "./AISettings";
@@ -10,8 +11,34 @@ const config = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 describe("AI settings", () => {
+  it("selects platform explicitly, hides personal edits, and refreshes quota after a failed test", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NCS_AUTH_MODE", "oidc");
+    let remaining = 1;
+    const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.endsWith("platform")) return Response.json({ available: remaining > 0, revision: "platform-revision", model: "managed-model", requestsRemaining: remaining });
+      if (path.endsWith("profiles")) return Response.json({ profiles: [] });
+      if (path.endsWith("test")) { remaining = 0; return Response.json({ error: "Provider unavailable" }, { status: 502 }); }
+      return Response.json(config);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<AISettings />);
+    await screen.findByDisplayValue("saved-model");
+    expect(fetcher.mock.calls.some(([path]) => path.endsWith("platform"))).toBe(false);
+    fireEvent.change(screen.getByLabelText("Provider profile"), { target: { value: "platform" } });
+    await screen.findByText("Platform AI · managed-model");
+    expect(screen.queryByLabelText("API key")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fetch models" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save provider" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Test platform connection/ }));
+    await screen.findByText("0 requests remaining in your lifetime allotment.");
+    expect(screen.getByRole("button", { name: /Test platform connection/ })).toBeDisabled();
+    const call = fetcher.mock.calls.find(([path]) => path.endsWith("test"))!;
+    expect(JSON.parse(call[1]!.body as string)).toEqual({ profileId: "platform", configRevision: "platform-revision" });
+    expect(fetcher.mock.calls.some(([path]) => path.includes("config?profileId=platform"))).toBe(false);
+  });
   it("keeps edits separate and saves the expected revision without persisting the key in the UI", async () => {
     const changed = vi.fn();
     window.addEventListener("ncs-ai-config-changed", changed);

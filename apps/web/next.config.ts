@@ -31,6 +31,14 @@ const nextConfig: NextConfig = {
         async headers() {
           return [
             {
+              source: "/ncs-hosted-sw.js",
+              headers: [
+                { key: "Cache-Control", value: "no-store" },
+                { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+                { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'; object-src 'none'" },
+              ],
+            },
+            {
               source: "/api/:path*",
               headers: [
                 { key: "Cache-Control", value: "no-store, no-cache, must-revalidate" },

@@ -88,8 +88,9 @@ function nextZ(state: ManagerState) {
   return state.zCounter + 1;
 }
 
-function clampPosition(x: number, y: number, width: number) {
+function clampPosition(x: number, y: number, width: number, height = 40) {
   const { width: vw, workHeight } = desktopBounds();
+  if (vw < 768) return { x: Math.min(Math.max(x, 0), Math.max(0, vw - width)), y: Math.min(Math.max(y, 0), Math.max(0, workHeight - height)) };
   const maxX = Math.max(8, vw - 80);
   const maxY = Math.max(0, workHeight - 40);
   return {
@@ -101,9 +102,14 @@ function clampPosition(x: number, y: number, width: number) {
 function fitSize(width: number, height: number) {
   const { width: vw, workHeight } = desktopBounds();
   return {
-    width: Math.min(width, Math.max(WINDOW_MIN_WIDTH, vw - 32)),
-    height: Math.min(height, Math.max(WINDOW_MIN_HEIGHT, workHeight)),
+    width: Math.min(width, Math.max(1, vw - 32)),
+    height: Math.min(height, workHeight),
   };
+}
+
+function fitRect(rect: { x: number; y: number; width: number; height: number }) {
+  const size = fitSize(rect.width, rect.height);
+  return { ...size, ...clampPosition(rect.x, rect.y, size.width, size.height) };
 }
 
 function maximizedRect() {
@@ -144,8 +150,12 @@ function reducer(state: ManagerState, action: Action): ManagerState {
 
       const meta = APP_META[action.app];
       const size = fitSize(meta.width, meta.height);
+      // Phones and very narrow viewports open windows full-screen: the floating
+      // desktop frame and cascade positioning do not fit, and a maximized window
+      // keeps app chrome anchored instead of overlapping the dock.
+      const narrow = desktopBounds().width < 768;
       const cascade = (state.windows.length % 6) * 28;
-      const pos = clampPosition(64 + cascade, 20 + cascade, size.width);
+      const pos = clampPosition(64 + cascade, 20 + cascade, size.width, size.height);
       const zIndex = nextZ(state);
       const windowState: WindowState = {
         id,
@@ -156,11 +166,12 @@ function reducer(state: ManagerState, action: Action): ManagerState {
         width: size.width,
         height: size.height,
         minimized: false,
-        maximized: false,
+        maximized: narrow,
         zIndex,
         serverId: action.payload?.serverId,
         payload: action.payload,
         chrome: windowChrome(action.app, action.payload),
+        ...(narrow ? maximizedRect() : null),
       };
 
       return {
@@ -242,7 +253,7 @@ function reducer(state: ManagerState, action: Action): ManagerState {
               maximized: false,
               minimized: false,
               zIndex,
-              ...item.restoreBounds,
+              ...fitRect(item.restoreBounds),
               restoreBounds: undefined,
             };
           }
@@ -282,7 +293,9 @@ function reducer(state: ManagerState, action: Action): ManagerState {
     case "clearFocus":
       return { ...state, focusedId: null };
     case "move": {
-      const pos = clampPosition(action.x, action.y, 80);
+      const current = state.windows.find(item => item.id === action.id);
+      const narrow = desktopBounds().width < 768;
+      const pos = clampPosition(action.x, action.y, narrow ? current?.width ?? 80 : 80, narrow ? current?.height ?? 40 : 40);
       return {
         windows: state.windows.map((item) =>
           item.id === action.id && !item.maximized ? { ...item, x: pos.x, y: pos.y } : item,
@@ -292,9 +305,8 @@ function reducer(state: ManagerState, action: Action): ManagerState {
       };
     }
     case "resize": {
-      const width = Math.max(WINDOW_MIN_WIDTH, action.width);
-      const height = Math.max(WINDOW_MIN_HEIGHT, action.height);
-      const pos = clampPosition(action.x, action.y, width);
+      const { width, height } = fitSize(Math.max(WINDOW_MIN_WIDTH, action.width), Math.max(WINDOW_MIN_HEIGHT, action.height));
+      const pos = clampPosition(action.x, action.y, width, height);
       return {
         windows: state.windows.map((item) =>
           item.id === action.id && !item.maximized ? { ...item, ...pos, width, height } : item,
@@ -307,7 +319,7 @@ function reducer(state: ManagerState, action: Action): ManagerState {
       const max = maximizedRect();
       return {
         ...state,
-        windows: state.windows.map((item) => (item.maximized ? { ...item, ...max } : item)),
+        windows: state.windows.map((item) => (item.maximized ? { ...item, ...max } : { ...item, ...fitRect(item) })),
       };
     }
     default:

@@ -47,6 +47,21 @@ func truthy(raw string) bool {
 	}
 }
 
+func portManagerMode() string {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("NOCODE_PORT_MANAGER_MODE"))) {
+	case "read-only", "readonly", "viewer":
+		return "read-only"
+	case "operator":
+		return "operator"
+	default:
+		return "admin"
+	}
+}
+
+func portManagerCanManage() bool { return portManagerMode() != "read-only" }
+
+func portManagerCanManageRoutes() bool { return portManagerMode() == "admin" }
+
 func requestLocalToken(r *http.Request) string {
 	if v := strings.TrimSpace(r.Header.Get(LocalAuthHeader)); v != "" {
 		return v

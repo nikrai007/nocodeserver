@@ -15,6 +15,8 @@ CMD ["npm", "run", "dev"]
 
 FROM node:26.13.1-alpine AS builder
 WORKDIR /app
+ARG NEXT_PUBLIC_NCS_AUTH_MODE=
+ENV NEXT_PUBLIC_NCS_AUTH_MODE=$NEXT_PUBLIC_NCS_AUTH_MODE
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV SERVER_INTERNAL_URL=http://server:8080
 COPY --from=deps /app/node_modules ./node_modules

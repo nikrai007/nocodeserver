@@ -1,5 +1,7 @@
 "use client";
 
+import { preferenceStorage, onPreferenceOwnerReset } from "@/src/lib/preference-storage";
+
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { APP_IDS, type DockAppId } from "@/src/data/apps";
 
@@ -26,10 +28,11 @@ function subscribe(onStoreChange: () => void) {
 let hideCache: DockHideMode = "always";
 let orderCache: DockAppId[] = [...APP_IDS];
 let orderRaw = "";
+onPreferenceOwnerReset(() => { hideCache = "always"; orderCache = [...APP_IDS]; orderRaw = ""; });
 
 function readHideMode(): DockHideMode {
   try {
-    hideCache = localStorage.getItem(HIDE_KEY) === "auto" ? "auto" : "always";
+    hideCache = preferenceStorage.getItem(HIDE_KEY) === "auto" ? "auto" : "always";
   } catch {
     hideCache = "always";
   }
@@ -70,7 +73,7 @@ function parseOrder(raw: string | null): DockAppId[] {
 
 function readOrder(): DockAppId[] {
   try {
-    return parseOrder(localStorage.getItem(ORDER_KEY));
+    return parseOrder(preferenceStorage.getItem(ORDER_KEY));
   } catch {
     return parseOrder(null);
   }
@@ -78,7 +81,7 @@ function readOrder(): DockAppId[] {
 
 export function setDockHideMode(mode: DockHideMode) {
   try {
-    localStorage.setItem(HIDE_KEY, mode);
+    preferenceStorage.setItem(HIDE_KEY, mode);
   } catch {
     // Ignore private-mode storage failures.
   }
@@ -87,7 +90,7 @@ export function setDockHideMode(mode: DockHideMode) {
 
 export function setDockOrder(order: DockAppId[]) {
   try {
-    localStorage.setItem(ORDER_KEY, JSON.stringify(readOrderFromList(order)));
+    preferenceStorage.setItem(ORDER_KEY, JSON.stringify(readOrderFromList(order)));
   } catch {
     // Ignore private-mode storage failures.
   }

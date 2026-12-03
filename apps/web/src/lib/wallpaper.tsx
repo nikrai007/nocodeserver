@@ -1,5 +1,8 @@
 "use client";
 
+import { preferenceStorage } from "@/src/lib/preference-storage";
+import { hostedAuthEnabled } from "@/src/lib/hosted-auth";
+
 import {
   createContext,
   useCallback,
@@ -124,8 +127,8 @@ function storageKey(theme: Theme) {
 
 function readStoredId(theme: Theme = readTheme()): WallpaperId {
   try {
-    const value = localStorage.getItem(storageKey(theme));
-    if (isWallpaperId(value)) return value;
+    const value = preferenceStorage.getItem(storageKey(theme));
+    if (isWallpaperId(value) && !(hostedAuthEnabled() && value === "custom")) return value;
   } catch {
     // Ignore private-mode storage failures.
   }
@@ -134,7 +137,7 @@ function readStoredId(theme: Theme = readTheme()): WallpaperId {
 
 function writeStoredId(id: WallpaperId, theme: Theme = readTheme()) {
   try {
-    localStorage.setItem(storageKey(theme), id);
+    preferenceStorage.setItem(storageKey(theme), id);
   } catch {
     // Ignore private-mode storage failures.
   }
@@ -148,6 +151,7 @@ function builtInSrc(id: WallpaperId): string {
 }
 
 function openPrefsDb(): Promise<IDBDatabase> {
+  if (hostedAuthEnabled()) return Promise.reject(new Error("Custom wallpaper is not available for hosted accounts."));
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1);
     request.onupgradeneeded = () => {
@@ -218,7 +222,7 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshCustom = useCallback(async () => {
-    if (typeof indexedDB === "undefined") {
+    if (hostedAuthEnabled() || typeof indexedDB === "undefined") {
       setHasCustom(false);
       replaceCustomUrl(null);
       return;
@@ -273,6 +277,7 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
 
   const setCustomWallpaper = useCallback(
     async (file: File) => {
+      if (hostedAuthEnabled()) throw new Error("Custom wallpaper is not available for hosted accounts.");
       if (!file.type.startsWith("image/")) {
         throw new Error("Choose an image file.");
       }
@@ -290,6 +295,7 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
   );
 
   const clearCustomWallpaper = useCallback(async () => {
+    if (hostedAuthEnabled()) return;
     await deleteCustomBlob();
     setHasCustom(false);
     replaceCustomUrl(null);

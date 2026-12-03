@@ -1,5 +1,6 @@
 import { currentRuntime, type RuntimeMode } from "@/src/lib/runtime/mode";
 import { getInjectedDesktopConfig, withLocalAuthQuery } from "@/src/lib/runtime/config";
+import { hostedAuthEnabled, hostedURL } from "@/src/lib/hosted-auth";
 
 export type BrowserLocation = {
   hostname: string;
@@ -26,9 +27,9 @@ function trimTrailingSlash(value: string) {
 }
 
 function readExplicitBase(
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
 ): string {
-  return trimTrailingSlash(env.NEXT_PUBLIC_API_BASE?.trim() || "");
+  return trimTrailingSlash((env ? env.NEXT_PUBLIC_API_BASE : process.env.NEXT_PUBLIC_API_BASE)?.trim() || "");
 }
 
 /**
@@ -67,9 +68,13 @@ export function resolveApiOrigin(input: ApiResolveInput = {}): string {
 
 /** Browser-facing API origin for the current runtime. */
 export function apiOrigin(
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
 ): string {
   if (typeof window === "undefined") return "";
+  if (hostedAuthEnabled(currentRuntime(env), env ? env.NEXT_PUBLIC_NCS_AUTH_MODE ?? "" : undefined)) {
+    hostedURL("/", window.location.origin, readExplicitBase(env));
+    return "";
+  }
   const injected = getInjectedDesktopConfig();
   const { hostname, port, protocol } = window.location;
   return resolveApiOrigin({
@@ -82,8 +87,11 @@ export function apiOrigin(
 
 export function apiUrl(
   path: string,
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
 ): string {
+  if (hostedAuthEnabled(currentRuntime(env), env ? env.NEXT_PUBLIC_NCS_AUTH_MODE ?? "" : undefined)) {
+    return hostedURL(path, window.location.origin, readExplicitBase(env));
+  }
   if (/^https?:\/\//.test(path)) return path;
   return `${apiOrigin(env)}${path}`;
 }
@@ -94,8 +102,11 @@ export function apiUrl(
  */
 export function wsUrl(
   path: string,
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
 ): string {
+  if (hostedAuthEnabled(currentRuntime(env), env ? env.NEXT_PUBLIC_NCS_AUTH_MODE ?? "" : undefined)) {
+    return hostedURL(path, window.location.origin, readExplicitBase(env)).replace(/^https:/, "wss:");
+  }
   const origin = apiOrigin(env);
   if (!origin) {
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
@@ -119,7 +130,7 @@ export function resolveWsUrl(
 
 export function authenticatedApiUrl(
   path: string,
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
 ): string {
   return withLocalAuthQuery(apiUrl(path, env), getInjectedDesktopConfig()?.localAuthToken);
 }

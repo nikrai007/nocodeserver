@@ -1,0 +1,161 @@
+# Standalone opt-in project. Never merge with an existing compose deployment.
+name: ncs-hosted-preview
+
+services:
+  edge:
+    image: ${NGINX_IMAGE:?Set an operator-reviewed nginx image pinned by digest}
+    ports:
+      - "${NCS_HTTPS_BIND:?Set an explicit public bind IP}:443:443"
+    environment:
+      NCS_HOSTNAME: ${NCS_HOSTNAME:?Set the NCS DNS hostname without scheme or port}
+      AUTH_HOSTNAME: ${AUTH_HOSTNAME:?Set a distinct authenticator DNS hostname}
+      NGINX_ENVSUBST_FILTER: '^(NCS_HOSTNAME|AUTH_HOSTNAME)$$'
+    volumes:
+      - ./hosted-nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${NCS_TLS_DIRECTORY:?Set absolute TLS directory}:/etc/ncs-tls:ro
+    networks:
+      front:
+        ipv4_address: ${NCS_PROXY_IP:-172.30.90.2}
+        aliases:
+          - ${NCS_HOSTNAME}
+          - ${AUTH_HOSTNAME}
+    restart: unless-stopped
+
+  web:
+    image: ncs-hosted-web:${NCS_RELEASE:?Set a unique release tag}
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      target: runner
+      args:
+        NEXT_PUBLIC_NCS_AUTH_MODE: oidc
+    environment:
+      NODE_ENV: production
+      SERVER_INTERNAL_URL: http://server:8080
+    networks: [front]
+    restart: unless-stopped
+
+  server:
+    image: ncs-hosted-server:${NCS_RELEASE}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.hosted-server
+    environment:
+      HTTP_PORT: "8080"
+      NCS_MODE: hosted
+      NCS_AUTH_MODE: oidc
+      NCS_PUBLIC_ORIGIN: https://${NCS_HOSTNAME}
+      NCS_OIDC_ISSUER: https://${AUTH_HOSTNAME}/api/auth
+      NCS_OIDC_CLIENT_ID: ${NCS_OIDC_CLIENT_ID:?Set a registered public client ID}
+      NCS_OIDC_REDIRECT_URI: https://${NCS_HOSTNAME}/api/auth/callback
+      NCS_SESSION_ABSOLUTE_SECONDS: ${NCS_SESSION_ABSOLUTE_SECONDS:?Set explicit positive absolute lifetime}
+      NCS_SESSION_IDLE_SECONDS: ${NCS_SESSION_IDLE_SECONDS:-600}
+      NCS_HOSTED_MAX_OWNERS: ${NCS_HOSTED_MAX_OWNERS:?Set capacity 1..4096}
+      NCS_TRUSTED_PROXY_CIDRS: ${NCS_PROXY_IP:-172.30.90.2}/32
+      NCS_SSH_KNOWN_HOSTS: /etc/ncs/known_hosts
+      NCS_SSH_ALLOW_CIDRS: ${NCS_SSH_ALLOW_CIDRS:?Set explicit approved SSH target CIDRs}
+      NCS_SSH_DENY_CIDRS: ${NCS_SSH_DENY_CIDRS:?Set protected infrastructure CIDR inventory}
+      NCS_SSH_ALLOWED_PORTS: ${NCS_SSH_ALLOWED_PORTS:?Set explicit approved SSH ports}
+      NOCODE_STORAGE: postgres
+      NOCODE_ICON_DIR: /icons
+      NOCODE_CREDENTIAL_ENCRYPTION_KEY: ${NOCODE_CREDENTIAL_ENCRYPTION_KEY:?Set independent NCS encryption key}
+      POSTGRES_HOST: ncs-db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ncs_hosted
+      POSTGRES_USER: ncs_hosted
+      POSTGRES_PASSWORD: ${NCS_DB_PASSWORD:?Set independent NCS database password}
+      NOCODE_AI_ENABLED: ${NOCODE_AI_ENABLED:-1}
+      NOCODE_AI_ALLOWED_HOSTS: ${NOCODE_AI_ALLOWED_HOSTS:-}
+      NOCODE_AI_EXECUTION_ENABLED: "0"
+      NOCODE_LOG_PATH: ${NOCODE_LOG_PATH:-}
+      NOCODE_LOG_MAX_MB: ${NOCODE_LOG_MAX_MB:-10}
+      NOCODE_LOG_BACKUPS: ${NOCODE_LOG_BACKUPS:-3}
+    volumes:
+      - ${NCS_KNOWN_HOSTS_FILE:?Set absolute operator-verified known_hosts path}:/etc/ncs/known_hosts:ro
+      - ncs-icons:/icons
+      - ncs-logs:/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: ${NCS_LOG_MAX_SIZE:-10m}
+        max-file: ${NCS_LOG_MAX_FILES:-3}
+    depends_on:
+      ncs-db:
+        condition: service_healthy
+      authenticator:
+        condition: service_started
+    networks: [front, ncs-storage]
+    restart: unless-stopped
+
+  ncs-db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: ncs_hosted
+      POSTGRES_USER: ncs_hosted
+      POSTGRES_PASSWORD: ${NCS_DB_PASSWORD}
+    volumes:
+      - ncs-database:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U ncs_hosted -d ncs_hosted']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [ncs-storage]
+    restart: unless-stopped
+
+  authenticator:
+    image: ncs-independent-authenticator:${NCS_RELEASE}
+    build:
+      context: ../../../../../Authenticator
+      dockerfile: ../NoCode Server/NCS_Dev/nocodeserver/deploy/docker/Dockerfile.authenticator
+    environment:
+      NODE_ENV: production
+      PORT: "3210"
+      AUTH_DEV: "false"
+      AUTH_LISTEN_HOST: 0.0.0.0
+      AUTH_TRUSTED_PROXY_IPS: ${NCS_PROXY_IP:-172.30.90.2}
+      AUTH_BASE_URL: https://${AUTH_HOSTNAME}
+      AUTH_SECRET: ${AUTH_SECRET:?Set independent authenticator secret of at least 32 characters}
+      DATABASE_URL: ${AUTH_DATABASE_URL:?Set authenticator-only DSN for auth-db/authenticator}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP hostname}
+      SMTP_PORT: ${SMTP_PORT:?Set TLS or STARTTLS SMTP port}
+      SMTP_FROM: ${SMTP_FROM:?Set sender}
+      SMTP_USER: ${SMTP_USER:?Set SMTP username}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?Set SMTP password}
+    depends_on:
+      auth-db:
+        condition: service_healthy
+    networks: [front, auth-storage]
+    restart: unless-stopped
+
+  auth-db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: authenticator
+      POSTGRES_USER: authenticator
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?Set independent authenticator database password}
+    volumes:
+      - auth-database:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U authenticator -d authenticator']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [auth-storage]
+    restart: unless-stopped
+
+networks:
+  front:
+    ipam:
+      config:
+        - subnet: ${NCS_FRONT_SUBNET:-172.30.90.0/24}
+  ncs-storage:
+    internal: true
+  auth-storage:
+    internal: true
+
+volumes:
+  ncs-database: {}
+  auth-database: {}
+  ncs-icons: {}
+  ncs-logs: {}

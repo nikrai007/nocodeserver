@@ -1,0 +1,12 @@
+# Build context is the independent sibling Authenticator directory, never NCS.
+FROM node:26.13.1-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
+COPY src ./src
+COPY public ./public
+COPY scripts/register-client.mjs ./scripts/register-client.mjs
+USER node
+ENV NODE_ENV=production
+ENV PORT=3210
+CMD ["node", "src/server.mjs"]

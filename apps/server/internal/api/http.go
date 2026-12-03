@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"nocodeserver/server/internal/archive"
+	"nocodeserver/server/internal/auth"
 	"nocodeserver/server/internal/filesystem"
 	"nocodeserver/server/internal/metrics"
 	"nocodeserver/server/internal/servers"
@@ -68,6 +70,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/domains", s.listWorkloads)
 	mux.HandleFunc("POST /api/domains/run", s.runWorkload)
 	mux.HandleFunc("POST /api/domains/control", s.controlWorkload)
+	mux.HandleFunc("GET /api/domains/logs", s.workloadLogs)
+	mux.HandleFunc("GET /api/domains/activity", s.workloadActivity)
+	mux.HandleFunc("GET /api/domains/revisions", s.workloadRevisions)
+	mux.HandleFunc("POST /api/domains/rollback", s.rollbackWorkload)
+	mux.HandleFunc("POST /api/domains/health", s.workloadHealth)
+	mux.HandleFunc("POST /api/domains/tls", s.workloadTLS)
+	mux.HandleFunc("POST /api/domains/route", s.createProxyRoute)
+	mux.HandleFunc("DELETE /api/domains/route", s.deleteProxyRoute)
+	mux.HandleFunc("PATCH /api/domains/service", s.updateWorkload)
+	mux.HandleFunc("DELETE /api/domains/service", s.deleteWorkload)
 	mux.HandleFunc("GET /api/files", s.listFiles)
 	mux.HandleFunc("GET /api/files/read", s.readFile)
 	mux.HandleFunc("GET /api/files/download", s.downloadFile)
@@ -94,7 +106,7 @@ func (s *Server) Handler() http.Handler {
 		if originAllowed(origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Cache-Control, Pragma, Range, "+LocalAuthHeader)
 			w.Header().Set("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length, Content-Type, Content-Disposition")
 		}
@@ -109,9 +121,15 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		expected := localAuthToken()
-		if expected != "" && !tokenMatches(requestLocalToken(r), expected) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-			return
+		if expected != "" {
+			if !tokenMatches(requestLocalToken(r), expected) {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+				return
+			}
+			// Identity is established only after the existing token validation succeeds.
+			identity := Identity{Name: DesktopPrincipal, Kind: IdentityDesktop}
+			if strings.EqualFold(strings.TrimSpace(os.Getenv("NCS_MODE")), "local") { identity.UserID = auth.LocalOwnerID }
+			r = r.WithContext(withIdentity(r.Context(), identity))
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -252,6 +270,7 @@ func (s *Server) testServerDraft(w http.ResponseWriter, r *http.Request) {
 func (s *Server) connectServer(w http.ResponseWriter, r *http.Request) {
 	item, err := s.servers.Connect(r.Context(), r.PathValue("id"))
 	if err != nil {
+		if errors.Is(err, servers.ErrNotFound) { writeError(w, err); return }
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"error":  sshx.PublicError(err),
 			"server": item,
@@ -400,21 +419,54 @@ func (s *Server) listWorkloads(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []metrics.Workload{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"workloads": items, "observedAt": time.Now().UTC()})
+	routes, routeErr := s.metrics.ProxyRoutes(id)
+	if routes == nil {
+		routes = []metrics.ProxyRoute{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"workloads": items, "routes": routes, "routesAvailable": routeErr == nil,
+		"capabilities": map[string]any{"mode": portManagerMode(), "canManage": portManagerCanManage(), "canManageRoutes": portManagerCanManageRoutes()},
+		"observedAt":   time.Now().UTC(),
+	})
+}
+
+func requirePortManagerWrite(w http.ResponseWriter) bool {
+	if portManagerCanManage() {
+		return true
+	}
+	writeJSON(w, http.StatusForbidden, map[string]string{"error": "Port Manager is configured as read-only"})
+	return false
+}
+
+func requirePortManagerRouteWrite(w http.ResponseWriter) bool {
+	if portManagerCanManageRoutes() {
+		return true
+	}
+	writeJSON(w, http.StatusForbidden, map[string]string{"error": "route management requires Port Manager admin mode"})
+	return false
 }
 
 type runWorkloadBody struct {
-	ServerID  string   `json:"serverId"`
-	Name      string   `json:"name"`
-	Script    string   `json:"script"`
-	Cwd       string   `json:"cwd"`
-	Port      int      `json:"port"`
-	Args      []string `json:"args"`
-	Schedule  string   `json:"schedule"`
-	AutoStart bool     `json:"autoStart"`
+	ServerID      string   `json:"serverId"`
+	Name          string   `json:"name"`
+	Script        string   `json:"script"`
+	Cwd           string   `json:"cwd"`
+	Port          int      `json:"port"`
+	Protocol      string   `json:"protocol"`
+	Args          []string `json:"args"`
+	Schedule      string   `json:"schedule"`
+	Recurrence    string   `json:"recurrence"`
+	AutoStart     bool     `json:"autoStart"`
+	RestartPolicy string   `json:"restartPolicy"`
+	Environment   []string `json:"environment"`
+	CPUQuota      int      `json:"cpuQuota"`
+	MemoryMaxMB   int      `json:"memoryMaxMB"`
 }
 
 func (s *Server) runWorkload(w http.ResponseWriter, r *http.Request) {
+	if !requirePortManagerWrite(w) {
+		return
+	}
 	var body runWorkloadBody
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
@@ -438,8 +490,9 @@ func (s *Server) runWorkload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	unit, err := s.metrics.RunWorkload(id, metrics.RunWorkloadInput{
-		Name: body.Name, Script: body.Script, Cwd: body.Cwd, Port: body.Port,
-		Args: body.Args, Schedule: schedule, AutoStart: body.AutoStart,
+		Name: body.Name, Script: body.Script, Cwd: body.Cwd, Port: body.Port, Protocol: body.Protocol,
+		Args: body.Args, Schedule: schedule, Recurrence: body.Recurrence, AutoStart: body.AutoStart, RestartPolicy: body.RestartPolicy,
+		Environment: body.Environment, CPUQuota: body.CPUQuota, MemoryMaxMB: body.MemoryMaxMB,
 	})
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
@@ -456,6 +509,9 @@ type controlWorkloadBody struct {
 }
 
 func (s *Server) controlWorkload(w http.ResponseWriter, r *http.Request) {
+	if !requirePortManagerWrite(w) {
+		return
+	}
 	var body controlWorkloadBody
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
@@ -475,6 +531,270 @@ func (s *Server) controlWorkload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "action": body.Action})
+}
+
+func (s *Server) workloadLogs(w http.ResponseWriter, r *http.Request) {
+	id, err := requestServerID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))
+	logs, err := s.metrics.WorkloadLogs(id, strings.TrimSpace(r.URL.Query().Get("unit")), lines)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"logs": logs})
+}
+
+func (s *Server) workloadActivity(w http.ResponseWriter, r *http.Request) {
+	id, err := requestServerID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))
+	activity, err := s.metrics.WorkloadActivity(id, lines)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"activity": activity})
+}
+
+func (s *Server) workloadRevisions(w http.ResponseWriter, r *http.Request) {
+	id, err := requestServerID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	revisions, err := s.metrics.WorkloadRevisions(id)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"revisions": revisions})
+}
+
+func (s *Server) rollbackWorkload(w http.ResponseWriter, r *http.Request) {
+	if !requirePortManagerWrite(w) {
+		return
+	}
+	var body struct {
+		ServerID string `json:"serverId"`
+		Unit     string `json:"unit"`
+		Revision string `json:"revision"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	id, err := bodyOrQueryServerID(r, body.ServerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.metrics.RollbackWorkload(id, body.Unit, body.Revision); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+type workloadTargetBody struct {
+	ServerID string `json:"serverId"`
+	Unit     string `json:"unit"`
+	Protocol string `json:"protocol"`
+	Address  string `json:"address"`
+	Port     int    `json:"port"`
+}
+
+type updateWorkloadBody struct {
+	ServerID      string `json:"serverId"`
+	Unit          string `json:"unit"`
+	RestartPolicy string `json:"restartPolicy"`
+	CPUQuota      int    `json:"cpuQuota"`
+	MemoryMaxMB   int    `json:"memoryMaxMB"`
+	AutoStart     bool   `json:"autoStart"`
+}
+
+type workloadTLSBody struct {
+	ServerID string `json:"serverId"`
+	Domain   string `json:"domain"`
+}
+
+func (s *Server) workloadTLS(w http.ResponseWriter, r *http.Request) {
+	var body workloadTLSBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	id, err := bodyOrQueryServerID(r, body.ServerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	certificate, err := s.metrics.CheckTLSCertificate(id, body.Domain)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, certificate)
+}
+
+type proxyRouteBody struct {
+	ServerID string `json:"serverId"`
+	Domain   string `json:"domain"`
+	Port     int    `json:"port"`
+	Provider string `json:"provider"`
+	TLS      string `json:"tls"`
+}
+
+func (s *Server) createProxyRoute(w http.ResponseWriter, r *http.Request) {
+	if !requirePortManagerRouteWrite(w) {
+		return
+	}
+	var body proxyRouteBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	id, err := bodyOrQueryServerID(r, body.ServerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	err = s.metrics.ManageProxyRoute(id, metrics.ManageProxyRouteInput{
+		Domain: body.Domain, Port: body.Port, Provider: body.Provider, TLS: body.TLS,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
+}
+
+func (s *Server) deleteProxyRoute(w http.ResponseWriter, r *http.Request) {
+	if !requirePortManagerRouteWrite(w) {
+		return
+	}
+	var body proxyRouteBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	id, err := bodyOrQueryServerID(r, body.ServerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.metrics.DeleteProxyRoute(id, body.Provider, body.Domain); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) updateWorkload(w http.ResponseWriter, r *http.Request) {
+	if !requirePortManagerWrite(w) {
+		return
+	}
+	var body updateWorkloadBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	id, err := bodyOrQueryServerID(r, body.ServerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	err = s.metrics.UpdateWorkload(id, metrics.UpdateWorkloadInput{
+		Unit: strings.TrimSpace(body.Unit), RestartPolicy: body.RestartPolicy,
+		CPUQuota: body.CPUQuota, MemoryMaxMB: body.MemoryMaxMB, AutoStart: body.AutoStart,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) workloadHealth(w http.ResponseWriter, r *http.Request) {
+	var body workloadTargetBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	id, err := bodyOrQueryServerID(r, body.ServerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	err = s.metrics.CheckWorkload(id, body.Protocol, body.Address, body.Port)
+	writeJSON(w, http.StatusOK, map[string]any{"healthy": err == nil})
+}
+
+func (s *Server) deleteWorkload(w http.ResponseWriter, r *http.Request) {
+	if !requirePortManagerWrite(w) {
+		return
+	}
+	var body workloadTargetBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	id, err := bodyOrQueryServerID(r, body.ServerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := s.servers.Get(r.Context(), id); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.metrics.DeleteWorkload(id, strings.TrimSpace(body.Unit)); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sshx.PublicError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) withMetrics(item servers.Public, wait bool) map[string]any {
@@ -665,12 +985,12 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
 	if path == "~" {
 		// "~" lists the user's real home, which is not always /home/<user>.
-		if path, err = s.files.Home(id); err != nil {
+		if path, err = s.files.HomeContext(r.Context(), id); err != nil {
 			writeError(w, err)
 			return
 		}
 	}
-	entries, err := s.files.List(id, path)
+	entries, err := s.files.ListContext(r.Context(), id, path)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -692,7 +1012,7 @@ func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	preview, err := s.files.Preview(id, r.URL.Query().Get("path"))
+	preview, err := s.files.PreviewContext(r.Context(), id, r.URL.Query().Get("path"))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -719,7 +1039,7 @@ func (s *Server) writeFile(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid path"})
 		return
 	}
-	if err := s.files.Write(id, body.Path, []byte(body.Content)); err != nil {
+	if err := s.files.WriteContext(r.Context(), id, body.Path, []byte(body.Content)); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -740,7 +1060,7 @@ func (s *Server) createFile(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := s.files.Create(id, body.Path); err != nil {
+	if err := s.files.CreateContext(r.Context(), id, body.Path); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -761,7 +1081,7 @@ func (s *Server) mkdir(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := s.files.Mkdir(id, body.Path); err != nil {
+	if err := s.files.MkdirContext(r.Context(), id, body.Path); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -857,7 +1177,7 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := s.files.Rename(id, body.From, body.To); err != nil {
+	if err := s.files.RenameContext(r.Context(), id, body.From, body.To); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -870,7 +1190,7 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := s.files.Delete(id, r.URL.Query().Get("path")); err != nil {
+	if err := s.files.DeleteContext(r.Context(), id, r.URL.Query().Get("path")); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -897,7 +1217,20 @@ func (s *Server) startExtract(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	job, err := s.archives.Start(id, body.Path, body.Destination, archive.Mode(body.Mode))
+	var validate func(context.Context) error
+	if _,bound:=auth.RequestSession(r);bound {
+		loginContext:=context.WithoutCancel(r.Context())
+		validate=func(jobContext context.Context)error {
+			checkContext,cancel:=context.WithTimeout(loginContext,2*time.Second)
+			defer cancel()
+			stop:=context.AfterFunc(jobContext,cancel);defer stop()
+			_,err:=auth.ValidateRequestSession(checkContext)
+			if err!=nil {return err}
+			_,err=s.servers.Get(checkContext,id)
+			return err
+		}
+	}
+	job, err := s.archives.StartGuarded(id, body.Path, body.Destination, archive.Mode(body.Mode), validate)
 	if err != nil {
 		writeArchiveError(w, err)
 		return
@@ -970,7 +1303,7 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	file, info, client, err := s.files.Download(id, r.URL.Query().Get("path"))
+	file, info, client, err := s.files.DownloadContext(r.Context(), id, r.URL.Query().Get("path"))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -1097,7 +1430,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if err := s.files.Write(id, target, data); err != nil {
+	if err := s.files.WriteContext(r.Context(), id, target, data); err != nil {
 		writeError(w, err)
 		return
 	}

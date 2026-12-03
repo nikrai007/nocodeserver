@@ -1,7 +1,9 @@
 package terminal
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"golang.org/x/crypto/ssh"
+	"nocodeserver/server/internal/auth"
 	sshx "nocodeserver/server/internal/ssh"
 )
 
@@ -46,6 +49,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"server id is required"}`, http.StatusBadRequest)
 		return
 	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	check := func(ctx context.Context) (bool, error) {
+		bound, err := checkRequestSession(ctx)
+		if err == nil && bound {
+			err = h.pool.CheckAccess(serverID)
+		}
+		return bound, err
+	}
+	bound, err := check(ctx)
+	if err != nil {
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, auth.ErrInvalidSession) {
+			status = http.StatusUnauthorized
+		}
+		http.Error(w, "terminal session unavailable", status)
+		return
+	}
 
 	var responseHeader http.Header
 	if proto := selectedLocalAuthProtocol(r); proto != "" {
@@ -58,6 +79,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.Close()
+	if bound {
+		// ponytail: each terminal polls session and ownership once per second.
+		// Before high-concurrency rollout, replace polling with shared revocation
+		// notifications; checks are bounded but this costs O(active sockets) reads.
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		go monitorSession(ctx, ticker.C, func(ctx context.Context) error {
+			_, err := check(ctx)
+			return err
+		}, func() {
+			cancel()
+			_ = ws.Close()
+		})
+	}
+	if _, err := check(ctx); err != nil {
+		return
+	}
 
 	client, err := h.pool.Ensure(serverID)
 	if err != nil {
@@ -67,6 +105,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if _, err := check(ctx); err != nil {
+		return
+	}
 
 	session, err := client.NewSession()
 	if err != nil {
@@ -74,6 +115,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer session.Close()
+	if bound {
+		go func() {
+			<-ctx.Done()
+			_ = session.Close()
+		}()
+		if _, err := check(ctx); err != nil {
+			return
+		}
+	}
 
 	cols, rows := 120, 32
 	modes := ssh.TerminalModes{
@@ -98,6 +148,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	if _, err := check(ctx); err != nil {
+		return
+	}
 	if err := session.Shell(); err != nil {
 		_ = ws.WriteJSON(map[string]string{"type": "error", "message": "unable to start shell"})
 		return
@@ -109,6 +162,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	done := make(chan struct{})
 	var once sync.Once
 	closeDone := func() { once.Do(func() { close(done) }) }
+	defer closeDone()
 
 	copyOut := func(reader io.Reader) {
 		buf := make([]byte, 4096)
@@ -147,6 +201,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_ = session.Close()
 			return
 		}
+		if _, err := check(ctx); err != nil {
+			return
+		}
 		switch kind {
 		case websocket.BinaryMessage:
 			if _, err := stdin.Write(payload); err != nil {
@@ -161,6 +218,35 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if _, err := stdin.Write(payload); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func checkRequestSession(ctx context.Context) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return auth.ValidateRequestSession(checkCtx)
+}
+
+// monitorSession also runs when the client is silent; output and ping frames
+// never count as user activity. Cancellation terminates the monitor on any exit.
+func monitorSession(ctx context.Context, ticks <-chan time.Time, check func(context.Context) error, closeSession func()) {
+	for {
+		select {
+		case <-ctx.Done():
+			closeSession()
+			return
+		case _, ok := <-ticks:
+			if !ok {
+				return
+			}
+			if err := check(ctx); err != nil {
+				closeSession()
 				return
 			}
 		}

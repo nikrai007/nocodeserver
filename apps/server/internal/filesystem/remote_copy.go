@@ -15,6 +15,9 @@ import (
 // on another. An empty toDir uses the destination account's home directory.
 // removeSource deletes the original only after the copy succeeds.
 func (s *Service) Transfer(ctx context.Context, fromID, toID, fromRaw, toDirRaw, toName string, overwrite, removeSource bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fromID = strings.TrimSpace(fromID)
 	toID = strings.TrimSpace(toID)
 	if fromID == "" || toID == "" {
@@ -30,17 +33,29 @@ func (s *Service) Transfer(ctx context.Context, fromID, toID, fromRaw, toDirRaw,
 	if from == "/" {
 		return fmt.Errorf("invalid path")
 	}
+	// Authorize both targets before opening either transport or touching files.
+	for _, id := range []string{fromID, toID} {
+		if err := s.pool.CheckAccess(id); err != nil {
+			return err
+		}
+	}
 
-	src, err := s.client(fromID)
+	src, err := s.clientContext(ctx, fromID)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	dst, err := s.client(toID)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dst, err := s.clientContext(ctx, toID)
 	if err != nil {
 		return err
 	}
 	defer dst.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	toDir := strings.TrimSpace(toDirRaw)
 	if toDir == "" || toDir == "~" {
@@ -63,6 +78,9 @@ func (s *Service) Transfer(ctx context.Context, fromID, toID, fromRaw, toDirRaw,
 	}
 	target := path.Join(toDir, name)
 	if err := copyAcross(ctx, src, dst, from, target, overwrite); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if removeSource {
@@ -126,7 +144,8 @@ func copyAcross(ctx context.Context, src, dst *sftp.Client, from, to string, ove
 	if _, err := io.Copy(out, in); err != nil {
 		return mapFSError(err)
 	}
-	return nil
+	// A remote close can report a failed flush; never remove the source then.
+	return mapFSError(out.Close())
 }
 
 func removeTree(client *sftp.Client, target string) error {

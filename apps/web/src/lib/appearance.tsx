@@ -1,5 +1,7 @@
 "use client";
 
+import { preferenceStorage } from "@/src/lib/preference-storage";
+
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 export type AppearanceId = "ncsos" | "aura" | "material-web";
@@ -69,7 +71,7 @@ export function parseAppearance(raw: string | null): AppearanceId {
 
 function readAppearance(): AppearanceId {
   try {
-    return parseAppearance(localStorage.getItem(APPEARANCE_KEY));
+    return parseAppearance(preferenceStorage.getItem(APPEARANCE_KEY));
   } catch {
     return "ncsos";
   }
@@ -77,7 +79,7 @@ function readAppearance(): AppearanceId {
 
 function readPrefsRaw() {
   try {
-    return localStorage.getItem(PREFS_KEY) || "";
+    return preferenceStorage.getItem(PREFS_KEY) || "";
   } catch {
     return "";
   }
@@ -146,7 +148,7 @@ export function useAppearance() {
 
   function setAppearance(next: AppearanceId) {
     try {
-      localStorage.setItem(APPEARANCE_KEY, next);
+      preferenceStorage.setItem(APPEARANCE_KEY, next);
     } catch {
       // Ignore private-mode storage failures.
     }
@@ -155,7 +157,7 @@ export function useAppearance() {
 
   function updatePrefs(patch: Partial<ShellPrefs>) {
     try {
-      localStorage.setItem(
+      preferenceStorage.setItem(
         PREFS_KEY,
         JSON.stringify({ ...parseShellPrefs(readPrefsRaw()), ...patch }),
       );

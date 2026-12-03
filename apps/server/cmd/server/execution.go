@@ -47,18 +47,34 @@ func setupExecution(sqlDB *sql.DB,cipher crypto.Cipher,svc *servers.Service,aiSt
  }
  service:=execution.NewService(store,resolve,func(ctx context.Context)(string,error){c,_,err:=aiStore.Load(ctx);if err==nil&&!c.Configured{err=errors.New("provider unavailable")};return c.Revision,err},policy.Allowed,run)
  access:=func(r *http.Request)(string,[]string){
-  principal:=""
-  if strings.TrimSpace(os.Getenv("NOCODE_LOCAL_AUTH_TOKEN"))!="" {
-   // Outer API middleware already verifies this header; do not accept URL-token auth here.
-   if r.Header.Get(api.LocalAuthHeader)==""{return "",nil};principal="desktop"
-  }else if api.WebGatewayEnabled(){
-   principal=strings.TrimSpace(r.Header.Get("X-NCS-Operator"))
-  }else if os.Getenv("NOCODE_AI_TRUSTED_PROXY")=="1" {
-   header:=strings.TrimSpace(os.Getenv("NOCODE_AI_EXECUTION_PRINCIPAL_HEADER"))
-   if header!=""{principal=strings.TrimSpace(r.Header.Get(header))}
-  }
-  if principal==""||len(principal)>128{return "",nil}
+  principal,ok:=executionPrincipal(r)
+  if !ok{return "",nil}
   return principal,policy.Targets(principal)
  }
  return service,access,stopMaintenance
+}
+
+// executionPrincipal consumes authenticated identity established by NCS middleware.
+// It never infers an identity from arbitrary headers when a gateway is configured.
+func executionPrincipal(r *http.Request)(string,bool){
+ if strings.TrimSpace(os.Getenv("NOCODE_LOCAL_AUTH_TOKEN"))!="" {
+  // Desktop execution still requires the local auth header; URL-token auth is not accepted.
+  if r.Header.Get(api.LocalAuthHeader)==""{return "",false}
+  identity,ok:=api.RequestIdentity(r)
+  if !ok||identity.Kind!=api.IdentityDesktop{return "",false}
+  return identity.Name,true
+ }
+ if api.WebGatewayEnabled(){
+  identity,ok:=api.RequestIdentity(r)
+  if !ok||identity.Kind!=api.IdentityGateway||len(identity.Name)>128{return "",false}
+  return identity.Name,true
+ }
+ if os.Getenv("NOCODE_AI_TRUSTED_PROXY")=="1" {
+  header:=strings.TrimSpace(os.Getenv("NOCODE_AI_EXECUTION_PRINCIPAL_HEADER"))
+  if header!="" {
+   principal:=strings.TrimSpace(r.Header.Get(header))
+   if principal!=""&&len(principal)<=128{return principal,true}
+  }
+ }
+ return "",false
 }

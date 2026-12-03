@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { aiFetch, consumeAIStream, type AIConfig, type AIMessage } from "@/src/lib/ai";
+import { aiFetch, loadAIConfig, consumeAIStream, type AIConfig, type AIMessage } from "@/src/lib/ai";
+import { hostedAuthEnabled } from "@/src/lib/hosted-auth";
 import { contextBytes, MAX_CONTEXT_BYTES, type ContextSnapshot } from "@/src/lib/ai-context";
 import { useWindowManager, type WindowPayload } from "@/src/components/window/window-context";
 import { useSession } from "@/src/lib/session";
@@ -66,19 +67,13 @@ export function AIAssistApp({ payload }: { payload?: WindowPayload }) {
   const load = useCallback(
     (signal: AbortSignal) => {
       const currentLoad = ++loadGeneration.current;
-      return aiFetch(
-        selectedProfile.current
-          ? `config?profileId=${encodeURIComponent(selectedProfile.current)}`
-          : "config",
-        { signal },
-      )
-        .then((response) => response.json())
+      return loadAIConfig(selectedProfile.current, signal)
         .then((value: AIConfig) => {
           if (!signal.aborted && currentLoad === loadGeneration.current) applyConfig(value);
         })
         .catch((err: unknown) => {
           if (!signal.aborted && currentLoad === loadGeneration.current) {
-            setConfig(emptyConfig);
+            setConfig({ ...emptyConfig, id: selectedProfile.current });
             setLoaded(false);
             setConnectionState("failed");
             setError(err instanceof Error ? err.message : "Unable to load AI settings");
@@ -214,6 +209,20 @@ export function AIAssistApp({ payload }: { payload?: WindowPayload }) {
               " The answer may be incomplete.",
       );
     } finally {
+      if (config.id === "platform" && generation.current === requestGeneration) {
+        setConfig((current) => ({ ...current, configured: false, requestsRemaining: undefined }));
+        if (!abort.signal.aborted) {
+          try {
+            const refreshed = await loadAIConfig("platform", abort.signal);
+            if (generation.current === requestGeneration && !abort.signal.aborted) {
+              if (refreshed.revision === config.revision) setConfig(refreshed);
+              else setNotice("Platform provider changed. Reload to start a new chat before sharing more context.");
+            }
+          } catch {
+            if (generation.current === requestGeneration) setNotice("Reload to verify platform availability before sending another request.");
+          }
+        }
+      }
       if (generation.current === requestGeneration) {
         setBusy(false);
         controller.current = null;
@@ -274,6 +283,7 @@ export function AIAssistApp({ payload }: { payload?: WindowPayload }) {
               controller.current?.abort();
               selectedProfile.current = e.target.value;
               resetChat();
+              setDiagnostics(false);
               setConfig(emptyConfig);
               setLoaded(false);
               setConnectionState("loading");
@@ -286,6 +296,7 @@ export function AIAssistApp({ payload }: { payload?: WindowPayload }) {
             <option value="">
               Default provider{config.id ? "" : config.model ? ` · ${config.model}` : ""}
             </option>
+            {hostedAuthEnabled() && <option value="platform">Platform AI · administrator managed</option>}
             {profiles
               .filter((p) => p.id)
               .map((p) => (
@@ -403,7 +414,13 @@ export function AIAssistApp({ payload }: { payload?: WindowPayload }) {
           Share this context with my AI provider
         </label>
       </details>
-      {diagnostics && (
+      {config.id === "platform" && (
+        <p className={styles.notice} role="status">
+          {config.requestsRemaining === undefined ? "Reload to verify your platform request allotment." : `${config.requestsRemaining} requests remaining in your lifetime allotment.`}
+          {" "}Each admitted request counts even if stopped or failed. This is not a token or money balance. Platform AI supports chat only here; widget generation and diagnostics are unavailable.
+        </p>
+      )}
+      {diagnostics && config.id !== "platform" && (
         <div className={styles.diagnostics}>
           <DiagnosticsPanel
             serverId={serverId}
@@ -484,7 +501,7 @@ export function AIAssistApp({ payload }: { payload?: WindowPayload }) {
           {retryMessages && (
             <button
               type="button"
-              disabled={busy || disconnected || (shareContext && contextTooLarge)}
+              disabled={busy || !config.configured || disconnected || (shareContext && contextTooLarge)}
               onClick={() => void send(true)}
             >
               Retry answer

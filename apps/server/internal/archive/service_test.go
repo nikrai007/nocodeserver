@@ -370,10 +370,16 @@ func TestCancelWhileAwaitingDecisionLeavesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, svc, job.ID, StateAwaitingDecision)
+	if !svc.ActiveJobs() {
+		t.Fatal("waiting archive must retain runtime")
+	}
 	if _, err := svc.Cancel("srv", job.ID); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, svc, job.ID, StateCancelled)
+	if svc.ActiveJobs() {
+		t.Fatal("cancelled waiting archive must release runtime")
+	}
 	if _, err := os.Stat(filepath.Join(dir, "site/index.html")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("nothing should be extracted after cancel")
 	}

@@ -2,16 +2,22 @@ package sshx
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 type Config struct {
-	Host     string
-	Port     int
-	Username string
-	Password string
+	Host            string
+	Port            int
+	Username        string
+	Password        string
+	HostKeyCallback ssh.HostKeyCallback
+	TargetPolicy *TargetPolicy
 }
 
 // LoadConfig reads a single-host SSH target from process environment.
@@ -28,7 +34,24 @@ func LoadConfig() Config {
 }
 
 func (c Config) Addr() string {
-	return fmt.Sprintf("%s:%d", c.Host, c.Port)
+	return net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
+}
+
+// KnownHosts loads operator-managed trust once. It never accepts or writes an
+// unknown key; recreate the service after an operator updates the trust file.
+func KnownHosts(path string) (ssh.HostKeyCallback, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, fmt.Errorf("NCS_SSH_KNOWN_HOSTS is required")
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("NCS_SSH_KNOWN_HOSTS must be a readable regular file")
+	}
+	callback, err := knownhosts.New(path)
+	if err != nil {
+		return nil, fmt.Errorf("NCS_SSH_KNOWN_HOSTS is invalid or unreadable")
+	}
+	return callback, nil
 }
 
 func envOr(key, fallback string) string {

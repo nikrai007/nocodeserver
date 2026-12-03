@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { aiFetch, type AIConfig } from "@/src/lib/ai";
+import { aiFetch, loadAIConfig, type AIConfig } from "@/src/lib/ai";
+import { hostedAuthEnabled } from "@/src/lib/hosted-auth";
 import styles from "./ai.module.css";
 const emptyConfig: AIConfig = {
   revision: "",
@@ -28,7 +29,7 @@ export function AISettings() {
     connectionDraft.model !== config.model ||
     connectionDraft.name !== config.name;
   const applyConfig = useCallback((value: AIConfig) => {
-    const active = value.configured
+    const active = value.configured || value.id === "platform"
       ? { ...emptyConfig, ...value }
       : { ...emptyConfig, id: value.id, revision: value.revision };
     setConfig(active);
@@ -38,10 +39,7 @@ export function AISettings() {
   }, []);
   const load = useCallback(
     (signal: AbortSignal) => {
-      return aiFetch(profileId ? `config?profileId=${encodeURIComponent(profileId)}` : "config", {
-        signal,
-      })
-        .then((response) => response.json())
+      return loadAIConfig(profileId, signal)
         .then((value: AIConfig) => {
           if (!signal.aborted) applyConfig(value);
         })
@@ -70,7 +68,7 @@ export function AISettings() {
     };
   }, [load]);
   async function fetchModels() {
-    if (busy || !loaded) return;
+    if (busy || !loaded || profileId === "platform") return;
     setBusy(true);
     setError("");
     setModels([]);
@@ -122,6 +120,7 @@ export function AISettings() {
   }
   async function configure(action: "save" | "test" | "delete") {
     if (busy || !loaded) return;
+    if (profileId === "platform" && action !== "test") return;
     const abort = new AbortController();
     controller.current = abort;
     setBusy(true);
@@ -188,6 +187,10 @@ export function AISettings() {
             : "AI request failed",
       );
     } finally {
+      if (profileId === "platform") {
+        setConfig((current) => ({ ...current, configured: false, requestsRemaining: undefined }));
+        if (!abort.signal.aborted) await load(abort.signal);
+      }
       setBusy(false);
       controller.current = null;
     }
@@ -204,6 +207,8 @@ export function AISettings() {
           disabled={busy}
           onChange={(e) => {
             setProfileId(e.target.value);
+            setConfig({ ...emptyConfig, id: e.target.value });
+            setConnectionState("loading");
             setKey("");
             setModels([]);
             setError("");
@@ -212,6 +217,7 @@ export function AISettings() {
           }}
         >
           <option value="">Default provider</option>
+          {hostedAuthEnabled() && <option value="platform">Platform AI · administrator managed</option>}
           {profiles
             .filter((p) => p.id)
             .map((p) => (
@@ -245,7 +251,15 @@ export function AISettings() {
           {notice}
         </p>
       )}
-      <form
+      {profileId === "platform" ? (
+        <div className={styles.settings}>
+          <p>Platform AI · {config.model || "No available model"}</p>
+          <p role="status">{config.requestsRemaining === undefined ? "Reload settings to verify the remaining allotment." : `${config.requestsRemaining} requests remaining in your lifetime allotment.`}</p>
+          {!config.configured && <p>Platform AI is unavailable or your allotment is exhausted. Ask your administrator or choose your own provider.</p>}
+          <p>Chat and connection tests each consume one request, including failed or stopped requests. This is a request allotment, not a token or money balance. Model discovery, widget generation and diagnostics are unavailable with Platform AI.</p>
+          <button type="button" disabled={busy || !loaded || !config.configured} onClick={() => void configure("test")}>Test platform connection · uses 1 request</button>
+        </div>
+      ) : <form
         className={styles.settings}
         onSubmit={(e) => {
           e.preventDefault();
@@ -378,7 +392,7 @@ export function AISettings() {
             Disconnect & remove key
           </button>
         </div>
-      </form>
+      </form>}
       <div className={styles.actions}>
         <button type="button" disabled={busy} onClick={() => void reload()}>
           Reload settings

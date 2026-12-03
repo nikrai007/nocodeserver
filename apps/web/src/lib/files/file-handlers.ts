@@ -1,5 +1,7 @@
 "use client";
 
+import { preferenceStorage } from "@/src/lib/preference-storage";
+
 import { useMemo, useSyncExternalStore } from "react";
 
 export const HANDLER_STORAGE_KEY = "nocodeserver-files-handlers";
@@ -60,7 +62,7 @@ export function parseHandlerStore(raw: string): HandlerStore {
 
 export function readHandlerStore(): HandlerStore {
   try {
-    return parseHandlerStore(localStorage.getItem(HANDLER_STORAGE_KEY) || "{}");
+    return parseHandlerStore(preferenceStorage.getItem(HANDLER_STORAGE_KEY) || "{}");
   } catch {
     return {};
   }
@@ -68,7 +70,7 @@ export function readHandlerStore(): HandlerStore {
 
 function commit(store: HandlerStore): boolean {
   try {
-    localStorage.setItem(HANDLER_STORAGE_KEY, JSON.stringify({ defaultHandlers: store }));
+    preferenceStorage.setItem(HANDLER_STORAGE_KEY, JSON.stringify({ defaultHandlers: store }));
   } catch {
     return false;
   }

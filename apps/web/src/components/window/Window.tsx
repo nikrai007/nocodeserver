@@ -2,7 +2,7 @@
 
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { APP_META } from "@/src/data/apps";
-import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from "@/src/lib/desktop";
+import { desktopBounds, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from "@/src/lib/desktop";
 import { WindowHeader } from "@/src/components/window/WindowHeader";
 import {
   WindowChromeProvider,
@@ -119,6 +119,9 @@ export function Window({ window: win, children }: { window: WindowState; childre
       if (!current) return;
       const dx = moveEvent.clientX - current.startX;
       const dy = moveEvent.clientY - current.startY;
+      const bounds = desktopBounds();
+      const minWidth = Math.min(WINDOW_MIN_WIDTH, Math.max(1, bounds.width - 32));
+      const minHeight = Math.min(WINDOW_MIN_HEIGHT, bounds.workHeight);
       let { x, y, width, height } = current;
 
       if (current.edge.includes("e")) width = current.width + dx;
@@ -126,17 +129,17 @@ export function Window({ window: win, children }: { window: WindowState; childre
       if (current.edge.includes("w")) {
         width = current.width - dx;
         x = current.x + dx;
-        if (width < WINDOW_MIN_WIDTH) {
-          x = current.x + current.width - WINDOW_MIN_WIDTH;
-          width = WINDOW_MIN_WIDTH;
+        if (width < minWidth) {
+          x = current.x + current.width - minWidth;
+          width = minWidth;
         }
       }
       if (current.edge.includes("n")) {
         height = current.height - dy;
         y = current.y + dy;
-        if (height < WINDOW_MIN_HEIGHT) {
-          y = current.y + current.height - WINDOW_MIN_HEIGHT;
-          height = WINDOW_MIN_HEIGHT;
+        if (height < minHeight) {
+          y = current.y + current.height - minHeight;
+          height = minHeight;
         }
       }
 

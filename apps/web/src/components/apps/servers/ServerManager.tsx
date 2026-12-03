@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ChevronLeft,
   Copy,
   Globe,
   KeyRound,
@@ -67,6 +68,7 @@ export function ServerManager({ actions }: { actions: ServerWindowActions }) {
   const [sort, setSort] = useState<SortKey>("name");
   const [view, setView] = useState<ViewMode>("list");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobilePane, setMobilePane] = useState<"list" | "detail">("list");
   const [tab, setTab] = useState<DetailTab>("general");
   const [adding, setAdding] = useState(false);
   const [draftName, setDraftName] = useState("");
@@ -206,6 +208,7 @@ export function ServerManager({ actions }: { actions: ServerWindowActions }) {
     setFormError(null);
     setSelectedId(id);
     setTab("general");
+    setMobilePane("detail");
   }
 
   function startAdd() {
@@ -217,6 +220,7 @@ export function ServerManager({ actions }: { actions: ServerWindowActions }) {
     setDraftPreview(null);
     setView("list");
     setAdding(true);
+    setMobilePane("detail");
   }
 
   function startEdit(server: Server) {
@@ -228,6 +232,7 @@ export function ServerManager({ actions }: { actions: ServerWindowActions }) {
     setDraftPreview(null);
     setView("list");
     setEditing(server);
+    setMobilePane("detail");
   }
 
   function cancelDraft() {
@@ -237,6 +242,7 @@ export function ServerManager({ actions }: { actions: ServerWindowActions }) {
     setDraftIconId(DEFAULT_SERVER_ICON);
     setDraftPreview(null);
     setFormError(null);
+    setMobilePane("list");
   }
 
   async function copyHost(value: string) {
@@ -268,9 +274,37 @@ export function ServerManager({ actions }: { actions: ServerWindowActions }) {
     : [];
 
   return (
-    <div className="ncs-finder relative flex h-full min-h-0 overflow-hidden">
+    <div
+      className="ncs-finder relative flex h-full min-h-0 flex-col overflow-hidden"
+      data-mobile-pane={mobilePane}
+    >
+      <div className="ncs-finder-mobile-bar shrink-0 items-center gap-2 px-3" {...titlebar}>
+        <TitlebarTrafficLights />
+        {mobilePane === "detail" ? (
+          <button
+            type="button"
+            onClick={() => setMobilePane("list")}
+            className="ncs-finder-control inline-flex h-[28px] items-center gap-1.5 rounded-[8px] px-2.5 text-[12px] font-medium"
+            aria-label="Back to server list"
+          >
+            <ChevronLeft className="size-3.5" />
+            Servers
+          </button>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">Servers</span>
+        )}
+        <button
+          type="button"
+          onClick={startAdd}
+          className="ncs-finder-control ml-auto inline-flex h-[28px] items-center gap-1 rounded-[8px] px-2.5 text-[12px] font-medium"
+        >
+          <Plus className="size-3.5" />
+          Add
+        </button>
+      </div>
+      <div className="ncs-finder-panes flex min-h-0 flex-1">
       <aside className="ncs-finder-sidebar flex w-[248px] shrink-0 flex-col select-none">
-        <div className="flex h-[52px] shrink-0 items-center gap-2.5 px-3.5" {...titlebar}>
+        <div className="ncs-finder-sidebar-header flex h-[52px] shrink-0 items-center gap-2.5 px-3.5" {...titlebar}>
           <TitlebarTrafficLights />
           <BrandMark size={22} alt="" />
           <div className="min-w-0">
@@ -636,6 +670,7 @@ export function ServerManager({ actions }: { actions: ServerWindowActions }) {
           )}
         </div>
       </section>
+      </div>
 
       {menu && menuServer ? (
         <PageLayer>

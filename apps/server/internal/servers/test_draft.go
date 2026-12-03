@@ -47,7 +47,7 @@ func (s *Service) TestDraft(ctx context.Context, serverID string, input Input) (
 		return failedDraft(err, 0), nil
 	}
 
-	cfg := sshx.Config{Host: input.Host, Port: input.Port, Username: input.Username}
+	cfg := sshx.Config{Host: input.Host, Port: input.Port, Username: input.Username, HostKeyCallback: s.hostKeyCallback, TargetPolicy: s.targetPolicy}
 	log.Printf("server.test_draft host=%s port=%d saved_credential=%t", cfg.Host, cfg.Port, useSaved)
 	start := time.Now()
 	err = s.dial(cfg, auth)

@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1
+FROM golang:1.27.4-alpine AS build
+WORKDIR /src
+COPY apps/server/go.mod apps/server/go.sum ./
+RUN go mod download
+COPY apps/server ./
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server \
+ && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ncs-admin ./cmd/ncs-admin \
+ && mkdir /out/icons /out/logs
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/server /server
+COPY --from=build /out/ncs-admin /ncs-admin
+COPY --from=build --chown=65532:65532 /out/icons /icons
+COPY --from=build --chown=65532:65532 /out/logs /logs
+COPY third_party/waveterm /licenses/waveterm
+USER nonroot:nonroot
+EXPOSE 8080
+ENTRYPOINT ["/server"]

@@ -46,6 +46,7 @@ var (
 	ErrUnsupported = errors.New("unsupported archive format")
 	ErrJobNotFound = errors.New("extraction job not found")
 	ErrBusy        = errors.New("too many extractions are running on this server; wait for one to finish")
+	ErrClosed      = errors.New("archive service is closed")
 	errNotWaiting  = errors.New("extraction is not waiting for a decision")
 	errBadPolicy   = errors.New("invalid conflict policy")
 	errBadMode     = errors.New("invalid extract mode")
@@ -87,8 +88,9 @@ type Service struct {
 	runner Runner
 	list   ListFunc
 
-	mu   sync.Mutex
-	jobs map[string]*job
+	mu     sync.Mutex
+	jobs   map[string]*job
+	closed bool
 }
 
 func New(runner Runner, list ListFunc) *Service {
@@ -97,6 +99,23 @@ func New(runner Runner, list ListFunc) *Service {
 
 // Start validates the request and begins extracting in the background.
 func (s *Service) Start(serverID, rawArchive, rawDestination string, mode Mode) (Job, error) {
+	return s.StartGuarded(serverID, rawArchive, rawDestination, mode, nil)
+}
+
+// StartGuarded keeps a non-detached job bound to its initiating login. The
+// validator must check current server state; it never records user activity.
+func (s *Service) StartGuarded(serverID, rawArchive, rawDestination string, mode Mode, validate func(context.Context) error) (Job, error) {
+	if err := s.checkAccess(serverID); err != nil {
+		return Job{}, err
+	}
+	if validate != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err := validate(ctx)
+		cancel()
+		if err != nil {
+			return Job{}, err
+		}
+	}
 	archivePath, err := filesystem.CleanPath(rawArchive)
 	if err != nil || archivePath == "/" {
 		return Job{}, fmt.Errorf("invalid path")
@@ -143,6 +162,11 @@ func (s *Service) Start(serverID, rawArchive, rawDestination string, mode Mode) 
 	}
 
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		cancel()
+		return Job{}, ErrClosed
+	}
 	s.pruneLocked()
 	if s.activeLocked(serverID) >= maxActiveJobsPerServer {
 		s.mu.Unlock()
@@ -153,11 +177,67 @@ func (s *Service) Start(serverID, rawArchive, rawDestination string, mode Mode) 
 	snapshot := j.snapshot()
 	s.mu.Unlock()
 
+	if validate != nil {
+		go watchJob(ctx, cancel, validate)
+	}
 	go s.run(ctx, j)
 	return snapshot, nil
 }
 
+func (s *Service) checkAccess(serverID string) error {
+	if scoped, ok := s.runner.(interface{ CheckAccess(string) error }); ok {
+		return scoped.CheckAccess(serverID)
+	}
+	return nil
+}
+
+func watchJob(ctx context.Context, cancel context.CancelFunc, validate func(context.Context) error) {
+	// ponytail: at most two active jobs per server; polling costs one read per
+	// active job per second. Replace with shared revocation notifications at scale.
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			checkCtx, stop := context.WithTimeout(ctx, 2*time.Second)
+			err := validate(checkCtx)
+			stop()
+			if err != nil {
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+// ActiveJobs keeps the owning runtime alive until background work finishes.
+func (s *Service) ActiveJobs() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.jobs {
+		if !j.finished() {
+			return true
+		}
+	}
+	return false
+}
+
+// Close prevents new jobs and cancels active work owned by this service.
+func (s *Service) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	for _, j := range s.jobs {
+		j.cancel()
+	}
+}
+
 func (s *Service) Get(serverID, id string) (Job, error) {
+	if err := s.checkAccess(serverID); err != nil {
+		return Job{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	j, ok := s.jobs[id]
@@ -169,6 +249,9 @@ func (s *Service) Get(serverID, id string) (Job, error) {
 
 // Resolve answers a conflict prompt so extraction can continue.
 func (s *Service) Resolve(serverID, id string, policy Policy) (Job, error) {
+	if err := s.checkAccess(serverID); err != nil {
+		return Job{}, err
+	}
 	if policy != PolicyReplace && policy != PolicyKeepBoth {
 		return Job{}, errBadPolicy
 	}
@@ -190,6 +273,9 @@ func (s *Service) Resolve(serverID, id string, policy Policy) (Job, error) {
 // Cancel stops a running extraction. The staging folder is removed on the
 // server, so no partial output is left behind.
 func (s *Service) Cancel(serverID, id string) (Job, error) {
+	if err := s.checkAccess(serverID); err != nil {
+		return Job{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	j, ok := s.jobs[id]

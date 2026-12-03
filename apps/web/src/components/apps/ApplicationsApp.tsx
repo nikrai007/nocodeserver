@@ -8,6 +8,7 @@ import { CATALOG_APP_IDS, APP_META, type AppId } from "@/src/data/apps";
 import { APP_ICONS } from "@/src/lib/app-icons";
 import { useHiddenApps } from "@/src/lib/hidden-apps";
 import { useSelectedServer } from "@/src/lib/session";
+import { hostedAuthEnabled } from "@/src/lib/hosted-auth";
 
 // The catalogue lists installed apps; it doesn't list itself.
 const INSTALLED_APP_IDS: AppId[] = CATALOG_APP_IDS.filter((id) => id !== "applications");
@@ -15,10 +16,11 @@ const INSTALLED_APP_IDS: AppId[] = CATALOG_APP_IDS.filter((id) => id !== "applic
 type MenuState = { app: AppId; x: number; y: number };
 
 /** Launchpad-style gallery in its own window: icon grid, names underneath, click to launch.
- *  Right-click hides an app for this connection only — nothing is ever uninstalled. */
+ *  Right-click changes visibility only — core app definitions are never uninstalled. */
 export function ApplicationsApp() {
   const { openWindow } = useWindowManager();
   const server = useSelectedServer();
+  const visibilityScope = hostedAuthEnabled() ? "your account" : "this connection";
   const { hidden, hide, showAll, hiddenIds } = useHiddenApps(server?.id ?? "local");
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -87,7 +89,7 @@ export function ApplicationsApp() {
                 type="button"
                 onClick={() => {
                   showAll();
-                  setNotice("All apps restored for this connection");
+                  setNotice(`All apps restored for ${visibilityScope}`);
                 }}
                 className="ncs-card rounded-full px-3 py-1 text-[11.5px]"
               >
@@ -142,13 +144,13 @@ export function ApplicationsApp() {
       {hiddenIds.length > 0 ? (
         <div className="flex shrink-0 items-center justify-center gap-3 border-t border-[var(--finder-hairline)] px-4 py-2">
           <p className="text-[11px] ncs-finder-muted">
-            {hiddenIds.length} hidden on this connection
+            {hiddenIds.length} hidden {hostedAuthEnabled() ? "for your account" : "on this connection"}
           </p>
           <button
             type="button"
             onClick={() => {
               showAll();
-              setNotice("All apps restored for this connection");
+              setNotice(`All apps restored for ${visibilityScope}`);
             }}
             className="ncs-card rounded-full px-2.5 py-0.5 text-[11px]"
           >
@@ -183,7 +185,7 @@ export function ApplicationsApp() {
             onClick={() => {
               showAll();
               setMenu(null);
-              setNotice("All apps restored for this connection");
+              setNotice(`All apps restored for ${visibilityScope}`);
             }}
             className="block w-full rounded-[5px] px-2.5 py-1 text-left outline-none enabled:hover:bg-[var(--finder-accent)] enabled:hover:text-white disabled:opacity-40"
           >
@@ -196,11 +198,11 @@ export function ApplicationsApp() {
               const title = APP_META[menu.app].title;
               hide(menu.app);
               setMenu(null);
-              setNotice(`${title} hidden for this connection`);
+              setNotice(`${title} hidden for ${visibilityScope}`);
             }}
             className="block w-full rounded-[5px] px-2.5 py-1 text-left text-[#c33] outline-none hover:bg-[#d9483f] hover:text-white"
           >
-            Hide for this connection
+            Hide for {visibilityScope}
           </button>
         </div>
       ) : null}

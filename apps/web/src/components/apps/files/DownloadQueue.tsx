@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { hostedAuthEnabled, notifySessionExpired, expectedOwnerHeaders } from "@/src/lib/hosted-auth";
 import { downloadUrl, type FileEntry } from "@/src/lib/api/files";
 import { formatSize } from "@/src/lib/files/format";
 import { toolbarClass } from "@/src/components/apps/files/FileToolbar";
@@ -31,9 +32,12 @@ function saveHref(href: string, name: string) {
   link.remove();
 }
 
-async function fetchWithProgress(url: string, onProgress: (loaded: number) => void) {
-  const response = await fetch(url, { cache: "no-store" });
+async function fetchWithProgress(url: string, onProgress: (loaded: number) => void, signal: AbortSignal) {
+  const headers = expectedOwnerHeaders(url);
+  const expectedOwner = headers.get("X-NCS-Expected-User");
+  const response = await fetch(url, { cache: "no-store", signal, headers, ...(hostedAuthEnabled() ? { redirect: "error" as const } : {}) });
   if (!response.ok) {
+    if (response.status === 401) notifySessionExpired(expectedOwner);
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     throw new Error(body?.error || `download failed (${response.status})`);
   }
@@ -55,6 +59,12 @@ export function useDownloadQueue(serverId: string) {
   const [items, setItems] = useState<DownloadItem[]>([]);
   const running = useRef(false);
   const queue = useRef<DownloadItem[]>([]);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    abort.current = controller;
+    return () => { controller.abort(); queue.current = []; };
+  }, [serverId]);
 
   const patch = useCallback((path: string, next: Partial<DownloadItem>) => {
     setItems((prev) => prev.map((item) => (item.path === path ? { ...item, ...next } : item)));
@@ -63,7 +73,9 @@ export function useDownloadQueue(serverId: string) {
   const run = useCallback(async () => {
     if (running.current) return;
     running.current = true;
-    while (queue.current.length > 0) {
+    const signal = abort.current?.signal;
+    if (!signal || signal.aborted) { running.current = false; return; }
+    while (queue.current.length > 0 && !signal.aborted) {
       const item = queue.current.shift()!;
       const url = downloadUrl(serverId, item.path);
       if (item.size > IN_APP_LIMIT) {
@@ -73,12 +85,14 @@ export function useDownloadQueue(serverId: string) {
       }
       patch(item.path, { state: "active", loaded: 0, error: undefined });
       try {
-        const blob = await fetchWithProgress(url, (loaded) => patch(item.path, { loaded }));
+        const blob = await fetchWithProgress(url, (loaded) => patch(item.path, { loaded }), signal);
+        if (signal.aborted) break;
         const href = URL.createObjectURL(blob);
         saveHref(href, item.name);
         setTimeout(() => URL.revokeObjectURL(href), 10_000);
         patch(item.path, { state: "done", loaded: blob.size });
       } catch (err) {
+        if (signal.aborted) break;
         patch(item.path, {
           state: "failed",
           error: err instanceof Error ? err.message : "download failed",

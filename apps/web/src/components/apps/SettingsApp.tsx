@@ -2,6 +2,10 @@
 
 import styles from "./settings-layout.module.css";
 import { AISettings } from "@/src/components/ai/AISettings";
+import { HostedAccountControls } from "@/src/components/app/HostedAuthBoundary";
+import { HostedAdminPanel } from "@/src/components/settings/HostedAdminPanel";
+import { HostedSupportPanel } from "@/src/components/settings/HostedSupportPanel";
+import { hostedAuthEnabled } from "@/src/lib/hosted-auth";
 import { useRef, useState } from "react";
 
 import { AppearanceSettings } from "@/src/components/shell/AppearanceSettings";
@@ -61,6 +65,9 @@ export function SettingsApp({ initialSection = "general" }: { initialSection?: "
         ) : (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto px-6 py-8">
             <h3 className="text-2xl font-semibold tracking-tight ncs-title">General</h3>
+            <HostedAccountControls />
+            <HostedAdminPanel />
+            <HostedSupportPanel />
             <section
               className="ncs-card mt-6 max-w-2xl space-y-3 rounded-[14px] p-4"
               aria-label="Theme"
@@ -122,8 +129,7 @@ export function SettingsApp({ initialSection = "general" }: { initialSection?: "
                 Wallpaper
               </h4>
               <p className="text-sm leading-6 ncs-muted">
-                Choose one of the built-in scenes, or upload your own image. The selection is saved
-                in this browser.
+                {hostedAuthEnabled() ? "Choose a built-in scene. Your selection is saved to your account. Custom uploads are not yet available for hosted accounts." : "Choose one of the built-in scenes, or upload your own image. The selection is saved in this browser."}
               </p>
               <div
                 className="grid grid-cols-2 gap-3 sm:grid-cols-3"
@@ -154,7 +160,7 @@ export function SettingsApp({ initialSection = "general" }: { initialSection?: "
                       setWallpaper("custom");
                     }}
                   />
-                ) : (
+                ) : !hostedAuthEnabled() ? (
                   <button
                     type="button"
                     role="option"
@@ -166,9 +172,9 @@ export function SettingsApp({ initialSection = "general" }: { initialSection?: "
                     <span className="text-[18px] leading-none text-white/55">+</span>
                     Upload
                   </button>
-                )}
+                ) : null}
               </div>
-              <div className="flex flex-wrap gap-2">
+              {!hostedAuthEnabled() && <div className="flex flex-wrap gap-2">
                 <input
                   ref={wallpaperInputRef}
                   type="file"
@@ -211,7 +217,7 @@ export function SettingsApp({ initialSection = "general" }: { initialSection?: "
                     Remove custom
                   </button>
                 ) : null}
-              </div>
+              </div>}
               {wallpaperError ? (
                 <p className="text-sm text-red-300/90" role="alert">
                   {wallpaperError}

@@ -68,7 +68,7 @@ func parseWidget(raw []byte)(WidgetSpec,error){
 func widgetID()(string,error){var id [16]byte;_,err:=rand.Read(id[:]);return hex.EncodeToString(id[:]),err}
 func (s *Store) widget(ctx context.Context,id string)(InstalledWidget,error){
  var item InstalledWidget;var encrypted string
- err:=s.db.QueryRowContext(ctx,`SELECT id,revision,encrypted_spec FROM ai_widgets WHERE id=$1`,id).Scan(&item.ID,&item.Revision,&encrypted)
+ err:=s.db.QueryRowContext(ctx,`SELECT id,revision,encrypted_spec FROM ai_widgets WHERE id=$1 AND ($2='' OR owner_id=$2)`,id,s.ownerID).Scan(&item.ID,&item.Revision,&encrypted)
  if err!=nil{return item,err}
  raw,err:=s.cipher.Decrypt(encrypted);if err!=nil{return item,err}
  if _,err=parseWidget([]byte(raw));err!=nil{return item,err}
@@ -78,7 +78,7 @@ func (h *Handler) widgetRoute(w http.ResponseWriter,r *http.Request){
  path:=strings.TrimPrefix(r.URL.Path,"/api/ai/widgets")
  if path=="/draft"&&r.Method==http.MethodPost{h.draftWidget(w,r);return}
  if path==""&&r.Method==http.MethodGet{
-  rows,err:=h.store.db.QueryContext(r.Context(),`SELECT id FROM ai_widgets ORDER BY updated_at DESC LIMIT 50`)
+  rows,err:=h.store.db.QueryContext(r.Context(),`SELECT id FROM ai_widgets WHERE ($1='' OR owner_id=$1) ORDER BY updated_at DESC LIMIT 50`,h.store.ownerID)
   if err!=nil{fail(w,500,"unable to list widgets");return}
   ids:=[]string{};for rows.Next(){var id string;if err=rows.Scan(&id);err!=nil{break};ids=append(ids,id)};rowErr:=rows.Err();rows.Close()
   if err!=nil||rowErr!=nil{fail(w,500,"unable to list widgets");return}
@@ -96,7 +96,7 @@ func (h *Handler) widgetRoute(w http.ResponseWriter,r *http.Request){
  if decode(w,r,&input)!=nil||len(input.Revision)>100{fail(w,400,"invalid widget request");return}
  h.mu.Lock();defer h.mu.Unlock()
  if remove{
-  result,err:=h.store.db.ExecContext(r.Context(),`DELETE FROM ai_widgets WHERE id=$1 AND revision=$2`,id,input.Revision)
+  result,err:=h.store.db.ExecContext(r.Context(),`DELETE FROM ai_widgets WHERE id=$1 AND revision=$2 AND ($3='' OR owner_id=$3)`,id,input.Revision,h.store.ownerID)
   if err!=nil{fail(w,500,"unable to remove widget");return};count,_:=result.RowsAffected();if count!=1{fail(w,409,"Widget changed. Reload before removing.");return}
   log.Print("ai.widget.removed");w.WriteHeader(204);return
  }
@@ -104,11 +104,11 @@ func (h *Handler) widgetRoute(w http.ResponseWriter,r *http.Request){
  encrypted,err:=h.store.cipher.Encrypt(string(input.Spec));if err!=nil{fail(w,500,"unable to save widget");return}
  revision,err:=widgetID();if err!=nil{fail(w,500,"unable to save widget");return}
  if create{
-  var count int;if err=h.store.db.QueryRowContext(r.Context(),`SELECT count(*) FROM ai_widgets`).Scan(&count);err!=nil{fail(w,500,"unable to save widget");return}
+  var count int;if err=h.store.db.QueryRowContext(r.Context(),`SELECT count(*) FROM ai_widgets WHERE ($1='' OR owner_id=$1)`,h.store.ownerID).Scan(&count);err!=nil{fail(w,500,"unable to save widget");return}
   if count>=50{fail(w,409,"Installed widget limit reached (50). Remove an unused widget first.");return}
-  id,err=widgetID();if err==nil{_,err=h.store.db.ExecContext(r.Context(),`INSERT INTO ai_widgets(id,revision,encrypted_spec,updated_at) VALUES($1,$2,$3,$4)`,id,revision,encrypted,time.Now().Unix())}
+  id,err=widgetID();if err==nil{_,err=h.store.db.ExecContext(r.Context(),`INSERT INTO ai_widgets(id,revision,encrypted_spec,updated_at,owner_id) VALUES($1,$2,$3,$4,NULLIF($5,''))`,id,revision,encrypted,time.Now().Unix(),h.store.ownerID)}
  }else{
-  result,writeErr:=h.store.db.ExecContext(r.Context(),`UPDATE ai_widgets SET revision=$1,encrypted_spec=$2,updated_at=$3 WHERE id=$4 AND revision=$5`,revision,encrypted,time.Now().Unix(),id,input.Revision)
+  result,writeErr:=h.store.db.ExecContext(r.Context(),`UPDATE ai_widgets SET revision=$1,encrypted_spec=$2,updated_at=$3 WHERE id=$4 AND revision=$5 AND ($6='' OR owner_id=$6)`,revision,encrypted,time.Now().Unix(),id,input.Revision,h.store.ownerID)
   err=writeErr;if err==nil{count,_:=result.RowsAffected();if count!=1{fail(w,409,"Widget changed. Reload before saving.");return}}
  }
  if err!=nil{fail(w,500,"unable to save widget");return}

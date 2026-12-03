@@ -13,6 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  ...(process.env.NEXT_PUBLIC_NCS_AUTH_MODE === "oidc" && process.env.NOCODE_STATIC_EXPORT !== "1" ? { manifest: "/ncs-hosted.webmanifest" } : {}),
   title: "NoCode Server",
   description: "A modern, open-source control panel for your servers.",
   icons: {
@@ -25,6 +26,7 @@ export const metadata: Metadata = {
 };
 
 const themeScript = `try {
+  if (${JSON.stringify(process.env.NEXT_PUBLIC_NCS_AUTH_MODE)} !== "oidc" || window.__TAURI_INTERNALS__) {
   var theme = localStorage.getItem("nocodeserver-theme");
   if (theme !== "light" && theme !== "dark") theme = "dark";
   document.documentElement.dataset.theme = theme;
@@ -49,29 +51,10 @@ const themeScript = `try {
   } catch (e) {
     document.documentElement.dataset.surface = "solid";
   }
+  }
 } catch (e) {
   document.documentElement.dataset.theme = "dark";
-}
-try {
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.getRegistrations().then(function (rs) {
-      if (!rs.length) return;
-      Promise.all(rs.map(function (r) { return r.unregister(); })).then(function () {
-        try {
-          if (!sessionStorage.getItem("ncs-sw")) {
-            sessionStorage.setItem("ncs-sw", "1");
-            location.reload();
-          }
-        } catch (err) {}
-      });
-    });
-  }
-  if (window.caches) {
-    caches.keys().then(function (keys) {
-      keys.forEach(function (k) { caches.delete(k); });
-    });
-  }
-} catch (e) {}`;
+}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

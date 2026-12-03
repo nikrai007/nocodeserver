@@ -1,5 +1,6 @@
 import { apiUrl } from "@/src/lib/api/origin";
 import { getInjectedDesktopConfig, localAuthHeaderName } from "@/src/lib/runtime/config";
+import { hostedAuthEnabled, notifySessionExpired, expectedOwnerHeaders } from "@/src/lib/hosted-auth";
 
 export class ApiError extends Error {
   status: number;
@@ -32,7 +33,10 @@ const REQUEST_TIMEOUT_MS = 5000;
 type RequestOptions = RequestInit & { timeoutMs?: number };
 
 export async function apiRequest<T>(path: string, init?: RequestOptions): Promise<T> {
-  const headers = new Headers(init?.headers);
+  const hosted = hostedAuthEnabled();
+  const headers = expectedOwnerHeaders(path, init?.headers);
+  const expectedOwner = headers.get("X-NCS-Expected-User");
+  const sessionDiscovery = new URL(path, "https://ncs.invalid").pathname === "/api/auth/session";
   if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -62,7 +66,8 @@ export async function apiRequest<T>(path: string, init?: RequestOptions): Promis
     response = await fetch(apiUrl(path), {
       ...fetchInit,
       cache: "no-store",
-      credentials: "omit",
+      credentials: hosted ? "same-origin" : "omit",
+      ...(hosted ? { redirect: "error" as const } : {}),
       headers,
       signal: controller.signal,
     });
@@ -80,6 +85,7 @@ export async function apiRequest<T>(path: string, init?: RequestOptions): Promis
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !sessionDiscovery) notifySessionExpired(expectedOwner);
     throw new ApiError(await readError(response), response.status);
   }
 
@@ -92,17 +98,22 @@ export async function apiRequest<T>(path: string, init?: RequestOptions): Promis
 
 /** Authenticated binary response, used for private server icons. */
 export async function apiBlob(path: string): Promise<Blob> {
-  const headers = new Headers();
+  const hosted = hostedAuthEnabled();
+  const headers = expectedOwnerHeaders(path);
+  const expectedOwner = headers.get("X-NCS-Expected-User");
+  const sessionDiscovery = new URL(path, "https://ncs.invalid").pathname === "/api/auth/session";
   headers.set("Cache-Control", "no-store");
   headers.set("Pragma", "no-cache");
   const token = getInjectedDesktopConfig()?.localAuthToken?.trim();
   if (token) headers.set(localAuthHeaderName(), token);
   const response = await fetch(apiUrl(path), {
     cache: "no-store",
-    credentials: "omit",
+    credentials: hosted ? "same-origin" : "omit",
+    ...(hosted ? { redirect: "error" as const } : {}),
     headers,
   });
   if (!response.ok) {
+    if (response.status === 401 && !sessionDiscovery) notifySessionExpired(expectedOwner);
     throw new ApiError(await readError(response), response.status);
   }
   return response.blob();

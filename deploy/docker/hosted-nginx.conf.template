@@ -1,0 +1,89 @@
+map $http_upgrade $ncs_connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
+# Docker DNS permits starting the edge before its application containers.
+resolver 127.0.0.11 valid=10s ipv6=off;
+server_tokens off;
+# Callback query strings contain authorization codes. Never access-log them.
+access_log off;
+# Upstream error lines can also include callback query strings.
+error_log /dev/null;
+
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+    return 444;
+}
+
+server {
+    listen 443 ssl;
+    server_name ${NCS_HOSTNAME};
+    ssl_certificate /etc/ncs-tls/ncs.crt;
+    ssl_certificate_key /etc/ncs-tls/ncs.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Referrer-Policy "no-referrer" always;
+    client_max_body_size 100m;
+
+    # Never infer client identity from incoming forwarding headers.
+    proxy_set_header Host ${NCS_HOSTNAME};
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Forwarded "";
+    proxy_set_header X-NCS-Operator "";
+    proxy_set_header X-NCS-Local-Token "";
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $ncs_connection_upgrade;
+    proxy_read_timeout 75s;
+    proxy_send_timeout 75s;
+    proxy_buffering off;
+
+    location /api/ {
+        set $ncs_api http://server:8080;
+        proxy_pass $ncs_api;
+    }
+    location /ws/ {
+        set $ncs_api http://server:8080;
+        proxy_pass $ncs_api;
+        # Session/ownership guards, not this timeout, enforce idle logout.
+        proxy_read_timeout 1h;
+    }
+    location = /healthz {
+        set $ncs_api http://server:8080;
+        proxy_pass $ncs_api;
+    }
+    location = /readyz {
+        set $ncs_api http://server:8080;
+        proxy_pass $ncs_api;
+    }
+    location / {
+        set $ncs_web http://web:3000;
+        proxy_pass $ncs_web;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name ${AUTH_HOSTNAME};
+    ssl_certificate /etc/ncs-tls/auth.crt;
+    ssl_certificate_key /etc/ncs-tls/auth.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Referrer-Policy "no-referrer" always;
+    client_max_body_size 1m;
+    location / {
+        set $identity_service http://authenticator:3210;
+        proxy_pass $identity_service;
+        proxy_http_version 1.1;
+        proxy_set_header Host ${AUTH_HOSTNAME};
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Forwarded "";
+        proxy_read_timeout 30s;
+    }
+}

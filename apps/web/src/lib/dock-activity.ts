@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { DockAppId } from "@/src/data/apps";
+import { onPreferenceOwnerReset } from "@/src/lib/preference-storage";
 
 type ActivityState = {
   badges: Partial<Record<DockAppId | "trash", number>>;
@@ -14,6 +15,7 @@ let state: ActivityState = {
   badges: {},
   trashHasItems: false,
 };
+onPreferenceOwnerReset(() => { state = { badges: {}, trashHasItems: false }; });
 
 function emit() {
   if (typeof window === "undefined") return;

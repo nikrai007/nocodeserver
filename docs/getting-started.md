@@ -32,7 +32,9 @@ make setup-env
 
 For the `3100/8181` layout used by the local demo, set `WEB_PORT=3100` and `HTTP_PORT=8181` in `.env`. Defaults in a fresh checkout remain `3000/8080`.
 
-> **Access boundary:** The current Compose file publishes web and API ports without a loopback-only host binding. The web API has no end-user login/RBAC. Use a trusted, access-restricted environment and protect both endpoints; a login page in front of the frontend alone is insufficient. Read [SECURITY.md](../SECURITY.md) before deploying beyond your machine.
+> **Single-operator secure variant:** `deploy/docker/docker-compose.ai-secure.yml` (started with `deploy/docker/start-ai.py --env-file .env`) publishes **only** `127.0.0.1:${WEB_PORT:-3100}`. The Go server then acts as an HTTP Basic-auth gateway in front of both the UI and the API, so there is no separate host API port. That is the layout currently running on this machine; `:8181` is not published there.
+
+> **Access boundary:** The base Compose file publishes web and API ports without a loopback-only host binding. The web API has no end-user login/RBAC. Use a trusted, access-restricted environment and protect both endpoints; a login page in front of the frontend alone is insufficient. Read [SECURITY.md](../SECURITY.md) before deploying beyond your machine.
 
 ## 3. Start and inspect
 

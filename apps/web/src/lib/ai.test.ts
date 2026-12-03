@@ -1,5 +1,19 @@
-import { describe, expect, it } from "vitest";
-import { consumeAIStream } from "./ai";
+// @vitest-environment-options {"url":"https://ncs.example"}
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { consumeAIStream, loadAIConfig } from "./ai";
+
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe("platform availability", () => {
+  it("fails closed on malformed quota without loading a personal fallback", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NCS_AUTH_MODE", "oidc");
+    const fetcher = vi.fn(async (_path: string) => Response.json({ available: true, revision: "r", model: "managed", requestsRemaining: -1 }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(loadAIConfig("platform", new AbortController().signal)).rejects.toThrow("availability");
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher.mock.calls[0]?.[0]).toMatch(/\/api\/ai\/platform$/);
+  });
+});
 
 function response(chunks: Uint8Array[]) {
   return new Response(

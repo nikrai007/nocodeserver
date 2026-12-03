@@ -1,6 +1,10 @@
 package sshx
 
-import "strings"
+import (
+	"errors"
+	"golang.org/x/crypto/ssh/knownhosts"
+	"strings"
+)
 
 // Error codes sent to API clients with connection test results.
 const (
@@ -14,12 +18,18 @@ const (
 	CodeInvalidPrivateKey  = "invalid_private_key"
 	CodePassphraseRequired = "passphrase_required"
 	CodeSSHFailed          = "ssh_failed"
+	CodeHostKeyUntrusted   = "host_key_untrusted"
 )
 
 // ClassifyError maps an SSH error to a stable code and a user-facing message.
 func ClassifyError(err error) (code, message string) {
 	if err == nil {
 		return "", ""
+	}
+	var keyError *knownhosts.KeyError
+	var revoked *knownhosts.RevokedError
+	if errors.As(err, &keyError) || errors.As(err, &revoked) {
+		return CodeHostKeyUntrusted, "SSH host identity is unknown, changed or revoked. Ask the administrator to verify the target and its known_hosts entry."
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
@@ -65,6 +75,8 @@ func PublicError(err error) string {
 		return ""
 	}
 	switch code, _ := ClassifyError(err); code {
+	case CodeHostKeyUntrusted:
+		return "SSH host identity is not trusted"
 	case CodePassphraseRequired:
 		return "passphrase-protected private keys are not supported yet"
 	case CodeInvalidPrivateKey:

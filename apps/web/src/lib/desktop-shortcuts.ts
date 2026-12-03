@@ -1,5 +1,7 @@
 "use client";
 
+import { preferenceStorage, onPreferenceOwnerReset } from "@/src/lib/preference-storage";
+
 import { useSyncExternalStore } from "react";
 
 export type DesktopShortcut = {
@@ -18,6 +20,7 @@ const EMPTY: DesktopShortcut[] = [];
 let cacheKey = "";
 let cacheRaw: string | null = null;
 let cache: DesktopShortcut[] = EMPTY;
+onPreferenceOwnerReset(() => { cacheKey = ""; cacheRaw = null; cache = EMPTY; });
 
 function subscribe(onStoreChange: () => void) {
   window.addEventListener(EVENT, onStoreChange);
@@ -119,7 +122,7 @@ function read(serverId: string): DesktopShortcut[] {
   if (!serverId) return EMPTY;
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(KEY_PREFIX + serverId);
+    raw = preferenceStorage.getItem(KEY_PREFIX + serverId);
   } catch {
     // Ignore private-mode storage failures.
   }
@@ -133,7 +136,7 @@ function read(serverId: string): DesktopShortcut[] {
 export function saveDesktopShortcuts(serverId: string, items: DesktopShortcut[]) {
   if (!serverId) return;
   try {
-    localStorage.setItem(KEY_PREFIX + serverId, JSON.stringify(items));
+    preferenceStorage.setItem(KEY_PREFIX + serverId, JSON.stringify(items));
   } catch {
     // Ignore private-mode storage failures.
   }

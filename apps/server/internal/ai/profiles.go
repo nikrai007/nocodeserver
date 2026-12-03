@@ -19,7 +19,7 @@ func (s *Store) LoadProfile(ctx context.Context,id string)(Config,string,error){
  if id==""{return s.Load(ctx)}
  c:=Config{ID:id};if id=="new"{return c,"",nil}
  var encrypted string
- err:=s.db.QueryRowContext(ctx,`SELECT name,endpoint,model,encrypted_key,revision FROM ai_profiles WHERE id=$1`,id).Scan(&c.Name,&c.Endpoint,&c.Model,&encrypted,&c.Revision)
+ err:=s.db.QueryRowContext(ctx,`SELECT name,endpoint,model,encrypted_key,revision FROM ai_profiles WHERE id=$1 AND ($2='' OR owner_id=$2)`,id,s.ownerID).Scan(&c.Name,&c.Endpoint,&c.Model,&encrypted,&c.Revision)
  if err!=nil{return c,"",err}
  key,err:=s.cipher.Decrypt(encrypted);c.Configured=err==nil;return c,key,err
 }
@@ -29,11 +29,11 @@ func (s *Store) saveProfile(ctx context.Context,c Config,key string)(string,erro
  revision,err:=widgetID();if err!=nil{return "",err}
  id:=c.ID
  if id=="new"{
-  var count int;if err=s.db.QueryRowContext(ctx,`SELECT count(*) FROM ai_profiles`).Scan(&count);err!=nil{return "",err};if count>=32{return "",errors.New("profile limit reached")}
+  var count int;if err=s.db.QueryRowContext(ctx,`SELECT count(*) FROM ai_profiles WHERE ($1='' OR owner_id=$1)`,s.ownerID).Scan(&count);err!=nil{return "",err};if count>=32{return "",errors.New("profile limit reached")}
   id,err=widgetID();if err!=nil{return "",err}
-  _,err=s.db.ExecContext(ctx,`INSERT INTO ai_profiles(id,name,endpoint,model,encrypted_key,revision) VALUES($1,$2,$3,$4,$5,$6)`,id,c.Name,c.Endpoint,c.Model,encrypted,revision)
+  _,err=s.db.ExecContext(ctx,`INSERT INTO ai_profiles(id,name,endpoint,model,encrypted_key,revision,owner_id) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''))`,id,c.Name,c.Endpoint,c.Model,encrypted,revision,s.ownerID)
  }else{
-  result,e:=s.db.ExecContext(ctx,`UPDATE ai_profiles SET name=$1,endpoint=$2,model=$3,encrypted_key=$4,revision=$5 WHERE id=$6 AND revision=$7`,c.Name,c.Endpoint,c.Model,encrypted,revision,id,c.Revision);err=e
+  result,e:=s.db.ExecContext(ctx,`UPDATE ai_profiles SET name=$1,endpoint=$2,model=$3,encrypted_key=$4,revision=$5 WHERE id=$6 AND revision=$7 AND ($8='' OR owner_id=$8)`,c.Name,c.Endpoint,c.Model,encrypted,revision,id,c.Revision,s.ownerID);err=e
   if err==nil{count,_:=result.RowsAffected();if count!=1{err=errors.New("profile changed")}}
  }
  return id,err
@@ -42,7 +42,7 @@ func (h *Handler) profiles(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodGet{fail(w,405,"method not allowed");return}
  result:=[]Config{}
  c,_,err:=h.store.Load(r.Context());if err!=nil{fail(w,500,"unable to load profiles");return};if c.Configured{c.Name="Default · "+c.Model;result=append(result,c)}
- rows,err:=h.store.db.QueryContext(r.Context(),`SELECT id,name,endpoint,model,revision FROM ai_profiles ORDER BY name,id LIMIT 32`)
+ rows,err:=h.store.db.QueryContext(r.Context(),`SELECT id,name,endpoint,model,revision FROM ai_profiles WHERE ($1='' OR owner_id=$1) ORDER BY name,id LIMIT 32`,h.store.ownerID)
  if err!=nil{fail(w,500,"unable to load profiles");return};defer rows.Close()
  for rows.Next(){var item Config;if err=rows.Scan(&item.ID,&item.Name,&item.Endpoint,&item.Model,&item.Revision);err!=nil{fail(w,500,"unable to load profiles");return};item.Configured=true;result=append(result,item)}
  if rows.Err()!=nil{fail(w,500,"unable to load profiles");return};respond(w,200,map[string]any{"profiles":result})
@@ -56,6 +56,7 @@ func (h *Handler) models(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodPost{fail(w,405,"method not allowed");return}
  var in struct{Endpoint string `json:"endpoint"`;APIKey string `json:"apiKey"`;ProfileID string `json:"profileId"`;ConfigRevision string `json:"configRevision"`}
  if decode(w,r,&in)!=nil{fail(w,400,"invalid model discovery request");return}
+ if in.ProfileID=="platform" {fail(w,403,"platform model discovery is unavailable; use the configured model");return}
  endpoint:=normalizeEndpoint(in.Endpoint)
  if err:=ValidateConfig(Config{Endpoint:endpoint,Model:"discovery"},os.Getenv("NOCODE_AI_ALLOWED_HOSTS"));err!=nil{fail(w,400,err.Error());return}
  key:=strings.TrimSpace(in.APIKey)
@@ -79,6 +80,6 @@ func (h *Handler) models(w http.ResponseWriter,r *http.Request){
 }
 func (s *Store) deleteProfile(ctx context.Context,id,revision string)error{
  if id==""{return s.Delete(ctx)}
- result,err:=s.db.ExecContext(ctx,`DELETE FROM ai_profiles WHERE id=$1 AND revision=$2`,id,revision)
+ result,err:=s.db.ExecContext(ctx,`DELETE FROM ai_profiles WHERE id=$1 AND revision=$2 AND ($3='' OR owner_id=$3)`,id,revision,s.ownerID)
  if err!=nil{return err};count,err:=result.RowsAffected();if err!=nil{return err};if count!=1{return sql.ErrNoRows};return nil
 }

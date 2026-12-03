@@ -76,6 +76,32 @@ describe("ServerManager", () => {
     expect(disconnect).not.toHaveBeenCalled();
   });
 
+  it("switches between list and detail panes on narrow windows", async () => {
+    const user = userEvent.setup();
+    render(
+      <ServerManager
+        actions={{
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          reconnect: vi.fn(),
+          openFiles: vi.fn(),
+          openTerminal: vi.fn(),
+          openMetrics: vi.fn(),
+        }}
+      />,
+    );
+
+    const root = document.querySelector("[data-mobile-pane]");
+    expect(root).toHaveAttribute("data-mobile-pane", "list");
+
+    await user.click(screen.getByRole("option", { name: /Production/ }));
+    expect(root).toHaveAttribute("data-mobile-pane", "detail");
+
+    await user.click(screen.getByRole("button", { name: "Back to server list" }));
+    expect(root).toHaveAttribute("data-mobile-pane", "list");
+    expect(screen.getByRole("heading", { name: "Servers" })).toBeInTheDocument();
+  });
+
   it("opens add server as a temporary sidebar tab with the form beside it", async () => {
     const user = userEvent.setup();
     render(

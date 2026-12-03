@@ -1,5 +1,7 @@
 "use client";
 
+import { preferenceStorage } from "@/src/lib/preference-storage";
+
 import { useMemo, useSyncExternalStore } from "react";
 
 const STORAGE_KEY = "nocodeserver-files-favorites";
@@ -155,7 +157,7 @@ export function parseStore(raw: string): Record<string, ServerFavorites> {
 
 function readStoreRaw() {
   try {
-    return localStorage.getItem(STORAGE_KEY) || "{}";
+    return preferenceStorage.getItem(STORAGE_KEY) || "{}";
   } catch {
     return "{}";
   }
@@ -210,7 +212,7 @@ export function useServerFavorites(serverId: string) {
     const store = parseStore(readStoreRaw());
     store[serverId] = next;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      preferenceStorage.setItem(STORAGE_KEY, JSON.stringify(store));
     } catch {
       // Favorites are a UI convenience; ignore unavailable storage.
     }

@@ -130,6 +130,9 @@ func compressCommand(dir string, names []string, archive, tmp, format string, ov
 // exec runs a shell command on the server without the 12s cap of Pool.Run: copies and archives
 // can take minutes. It is bound to the request context instead.
 func (s *Service) exec(ctx context.Context, serverID, command, tool string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if strings.TrimSpace(serverID) == "" {
 		return fmt.Errorf("server id is required")
 	}
@@ -146,8 +149,17 @@ func (s *Service) exec(ctx context.Context, serverID, command, tool string) erro
 	session.Stdout = &out
 	session.Stderr = &out
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	done := make(chan error, 1)
-	go func() { done <- session.Run(command) }()
+	go func() {
+		if err := ctx.Err(); err != nil {
+			done <- err
+			return
+		}
+		done <- session.Run(command)
+	}()
 	select {
 	case err := <-done:
 		return commandError(err, out.String(), tool)

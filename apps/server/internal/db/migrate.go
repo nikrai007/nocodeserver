@@ -22,10 +22,20 @@ var schemaFS embed.FS
 // Version 6: encrypted, server-scoped AI reference notes.
 // Version 7: approved diagnostic plans and metadata audit.
 // Version 8: encrypted installed declarative widgets in the same DB.
-const CurrentSchemaVersion = 9
+// Version 9: encrypted AI profiles.
+// Version 10: users, external identities, and opaque login-session hashes.
+// Version 11: expiring encrypted OIDC login transactions.
+// Version 12: nullable server ownership, without legacy resource assignment.
+// Version 13: user-scoped AI defaults, profiles and widgets without backfill.
+// Version 14: explicit platform administrator roles and operator audit metadata.
+// Version 15: account-scoped bounded appearance preferences, without browser import.
+// Version 16: disabled-by-default platform AI and durable per-user request allotments.
+// Version 17: explicit support role, preserving existing platform administrators.
+// Version 18: verified OIDC contact snapshot on users for audited support reads.
+const CurrentSchemaVersion = 18
 
 // Migrate applies pending schema migrations for the active storage backend.
-// It never drops user tables or recreates the database.
+// It preserves user data and never recreates the database.
 func Migrate(ctx context.Context, sqlDB *sql.DB) error {
 	return MigrateBackend(ctx, sqlDB, ActiveBackend())
 }
@@ -126,8 +136,192 @@ func MigrateBackend(ctx context.Context, sqlDB *sql.DB, backend StorageBackend) 
  if applied < 9 {
   if _,err:=sqlDB.ExecContext(ctx,`CREATE TABLE IF NOT EXISTS ai_profiles (id TEXT PRIMARY KEY,name TEXT NOT NULL,endpoint TEXT NOT NULL,model TEXT NOT NULL,encrypted_key TEXT NOT NULL,revision TEXT NOT NULL)`);err!=nil{return fmt.Errorf("profile schema: %w",err)}
  }
-	if err := recordVersion(ctx, sqlDB, backend, CurrentSchemaVersion); err != nil {
-		return err
+	if applied < 10 {
+		// ponytail: only the new identity schema is transactional; older migrations
+		// retain their existing retry behavior rather than being rewritten here.
+		tx, err := sqlDB.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin identity schema: %w", err)
+		}
+		defer tx.Rollback()
+		statements := []string{
+			`CREATE TABLE IF NOT EXISTS users (
+			id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('local','hosted')),
+			created_at BIGINT NOT NULL, disabled_at BIGINT NULL
+		)`,
+			`CREATE TABLE IF NOT EXISTS external_identities (
+			issuer TEXT NOT NULL, subject TEXT NOT NULL,
+			user_id TEXT NOT NULL REFERENCES users(id), created_at BIGINT NOT NULL,
+			PRIMARY KEY (issuer,subject)
+		)`,
+			`CREATE TABLE IF NOT EXISTS sessions (
+			token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+			created_at BIGINT NOT NULL, last_activity_at BIGINT NOT NULL,
+			absolute_expires_at BIGINT NOT NULL, revoked_at BIGINT NULL
+		)`,
+			`CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions(user_id)`,
+		}
+		for _, statement := range statements {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("identity schema: %w", err)
+			}
+		}
+		if err := recordVersion(ctx, tx, backend, 10); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit identity schema: %w", err)
+		}
+	}
+	if applied < 11 {
+		tx, err := sqlDB.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin login transaction schema: %w", err)
+		}
+		defer tx.Rollback()
+		for _, statement := range []string{
+			`CREATE TABLE login_transactions (
+				state_hash TEXT PRIMARY KEY NOT NULL, browser_hash TEXT NOT NULL,
+				encrypted_payload TEXT NOT NULL, expires_at BIGINT NOT NULL
+			)`,
+			`CREATE INDEX login_transactions_expiry_idx ON login_transactions(expires_at)`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("login transaction schema: %w", err)
+			}
+		}
+		if err := recordVersion(ctx, tx, backend, 11); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit login transaction schema: %w", err)
+		}
+	}
+	if applied < 12 {
+		tx, err := sqlDB.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin server ownership schema: %w", err)
+		}
+		defer tx.Rollback()
+		for _, statement := range []string{
+			`ALTER TABLE servers ADD COLUMN owner_id TEXT REFERENCES users(id)`,
+			`CREATE INDEX servers_owner_idx ON servers(owner_id)`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("server ownership schema: %w", err)
+			}
+		}
+		if err := recordVersion(ctx, tx, backend, 12); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit server ownership schema: %w", err)
+		}
+	}
+	if applied < 13 {
+		tx, err := sqlDB.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin AI ownership schema: %w", err)
+		}
+		defer tx.Rollback()
+		for _, statement := range []string{
+			`CREATE TABLE ai_user_config(user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id),endpoint TEXT NOT NULL,model TEXT NOT NULL,encrypted_key TEXT NOT NULL,revision TEXT NOT NULL)`,
+			`ALTER TABLE ai_profiles ADD COLUMN owner_id TEXT REFERENCES users(id)`,
+			`CREATE INDEX ai_profiles_owner_idx ON ai_profiles(owner_id)`,
+			`ALTER TABLE ai_widgets ADD COLUMN owner_id TEXT REFERENCES users(id)`,
+			`CREATE INDEX ai_widgets_owner_idx ON ai_widgets(owner_id)`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("AI ownership schema: %w", err)
+			}
+		}
+		if err := recordVersion(ctx, tx, backend, 13); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit AI ownership schema: %w", err)
+		}
+	}
+	if applied < 14 {
+ tx,err:=sqlDB.BeginTx(ctx,nil);if err!=nil{return fmt.Errorf("begin administrator schema: %w",err)}
+ defer tx.Rollback()
+ for _,statement:=range []string{
+ `CREATE TABLE user_roles(user_id TEXT NOT NULL REFERENCES users(id),role TEXT NOT NULL CHECK(role='platform_admin'),created_at BIGINT NOT NULL,PRIMARY KEY(user_id,role))`,
+ `CREATE TABLE admin_audit(id TEXT PRIMARY KEY NOT NULL,action TEXT NOT NULL,target_user_id TEXT NOT NULL REFERENCES users(id),summary TEXT NOT NULL,created_at BIGINT NOT NULL)`,
+ } {if _,err:=tx.ExecContext(ctx,statement);err!=nil{return fmt.Errorf("administrator schema: %w",err)}}
+ if err:=recordVersion(ctx,tx,backend,14);err!=nil{return err}
+ if err:=tx.Commit();err!=nil{return fmt.Errorf("commit administrator schema: %w",err)}
+ }
+	if applied < 15 {
+		tx,err:=sqlDB.BeginTx(ctx,nil);if err!=nil{return fmt.Errorf("begin preferences schema: %w",err)}
+		defer tx.Rollback()
+		if _,err:=tx.ExecContext(ctx,`CREATE TABLE user_preferences (
+ owner_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id), document TEXT NOT NULL, revision TEXT NOT NULL
+ )`);err!=nil{return fmt.Errorf("preferences schema: %w",err)}
+		if err:=recordVersion(ctx,tx,backend,15);err!=nil{return err}
+		if err:=tx.Commit();err!=nil{return fmt.Errorf("commit preferences schema: %w",err)}
+	}
+	if applied < 16 {
+		tx,err:=sqlDB.BeginTx(ctx,nil); if err!=nil{return fmt.Errorf("begin platform AI schema: %w",err)}
+		defer tx.Rollback()
+		for _,statement:=range []string{
+			`CREATE TABLE ai_platform_config(id INTEGER PRIMARY KEY CHECK(id=1),enabled BOOLEAN NOT NULL CHECK(enabled IN (TRUE,FALSE)),endpoint TEXT NOT NULL,model TEXT NOT NULL,encrypted_key TEXT NOT NULL,revision TEXT NOT NULL)`,
+			`CREATE TABLE ai_platform_grants(user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id),eligible BOOLEAN NOT NULL CHECK(eligible IN (TRUE,FALSE)),request_limit BIGINT NOT NULL CHECK(request_limit>=0 AND request_limit<=9007199254740991),requests_used BIGINT NOT NULL CHECK(requests_used>=0 AND requests_used<=request_limit),revision TEXT NOT NULL)`,
+		} {if _,err:=tx.ExecContext(ctx,statement);err!=nil{return fmt.Errorf("platform AI schema: %w",err)}}
+		if err:=recordVersion(ctx,tx,backend,16);err!=nil{return err}
+		if err:=tx.Commit();err!=nil{return fmt.Errorf("commit platform AI schema: %w",err)}
+	}
+	if applied < 17 {
+		tx, err := sqlDB.BeginTx(ctx, nil)
+		if err != nil { return fmt.Errorf("begin support role schema: %w", err) }
+		defer tx.Rollback()
+		// SQLite requires a table rebuild; PostgreSQL can replace only the check.
+		statements := []string{
+			`CREATE TABLE user_roles_v17(user_id TEXT NOT NULL REFERENCES users(id),role TEXT NOT NULL CHECK(role IN ('platform_admin','support')),created_at BIGINT NOT NULL,PRIMARY KEY(user_id,role))`,
+			`INSERT INTO user_roles_v17(user_id,role,created_at) SELECT user_id,role,created_at FROM user_roles`,
+			`DROP TABLE user_roles`,
+			`ALTER TABLE user_roles_v17 RENAME TO user_roles`,
+		}
+		if backend == StoragePostgres {
+			statements = []string{`ALTER TABLE user_roles DROP CONSTRAINT user_roles_role_check`, `ALTER TABLE user_roles ADD CONSTRAINT user_roles_role_check CHECK(role IN ('platform_admin','support'))`}
+		}
+		for _, statement := range statements {
+			if _, err := tx.ExecContext(ctx, statement); err != nil { return fmt.Errorf("support role schema: %w", err) }
+		}
+		if err := recordVersion(ctx, tx, backend, 17); err != nil { return err }
+		if err := tx.Commit(); err != nil { return fmt.Errorf("commit support role schema: %w", err) }
+	}
+	if applied < 18 {
+		tx, err := sqlDB.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin contact snapshot schema: %w", err)
+		}
+		defer tx.Rollback()
+		// Snapshot columns stay empty for accounts created before capture existed;
+		// nothing is inferred or backfilled and emails never link identities.
+		for _, column := range []struct{ name, definition string }{
+			{"contact_email", "TEXT NOT NULL DEFAULT ''"},
+			{"contact_name", "TEXT NOT NULL DEFAULT ''"},
+			{"contact_email_verified_at", "BIGINT NULL"},
+			{"contact_updated_at", "BIGINT NOT NULL DEFAULT 0"},
+		} {
+			present, err := hasColumn(ctx, tx, backend, "users", column.name)
+			if err != nil {
+				return err
+			}
+			if present {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `ALTER TABLE users ADD COLUMN `+column.name+` `+column.definition); err != nil {
+				return fmt.Errorf("add users.%s: %w", column.name, err)
+			}
+		}
+		if err := recordVersion(ctx, tx, backend, 18); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit contact snapshot schema: %w", err)
+		}
 	}
 	return nil
 }
@@ -151,14 +345,19 @@ func ensureTextColumn(ctx context.Context, sqlDB *sql.DB, backend StorageBackend
 	return nil
 }
 
-func hasColumn(ctx context.Context, sqlDB *sql.DB, backend StorageBackend, table, column string) (bool, error) {
+// rowQuerier is satisfied by *sql.DB and *sql.Tx for read-only probes.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func hasColumn(ctx context.Context, sqlDB rowQuerier, backend StorageBackend, table, column string) (bool, error) {
 	var query string
 	var args []any
 	if backend == StorageSQLite {
 		query = `SELECT 1 FROM pragma_table_info(?) WHERE name = ? LIMIT 1`
 		args = []any{table, column}
 	} else {
-		query = `SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2 LIMIT 1`
+		query = `SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2 LIMIT 1`
 		args = []any{table, column}
 	}
 	var one int
@@ -208,7 +407,7 @@ func currentVersion(ctx context.Context, sqlDB *sql.DB) (int, error) {
 	return int(version.Int64), nil
 }
 
-func recordVersion(ctx context.Context, sqlDB *sql.DB, backend StorageBackend, version int) error {
+func recordVersion(ctx context.Context, tx *sql.Tx, backend StorageBackend, version int) error {
 	var q string
 	var args []any
 	if backend == StorageSQLite {
@@ -218,7 +417,7 @@ func recordVersion(ctx context.Context, sqlDB *sql.DB, backend StorageBackend, v
 		q = `INSERT INTO schema_migrations (version, applied_at) VALUES ($1, NOW()) ON CONFLICT (version) DO NOTHING`
 		args = []any{version}
 	}
-	if _, err := sqlDB.ExecContext(ctx, q, args...); err != nil {
+	if _, err := tx.ExecContext(ctx, q, args...); err != nil {
 		return fmt.Errorf("record schema version: %w", err)
 	}
 	return nil

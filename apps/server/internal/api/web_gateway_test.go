@@ -15,6 +15,8 @@ func TestGatewayAuthenticationAndPrincipal(t *testing.T) {
   calls++
   if r.Header.Get("Authorization") != "" { t.Error("login secret forwarded") }
   if r.Header.Get("X-NCS-Operator") != "owner" { t.Error("unverified principal") }
+  identity,ok := RequestIdentity(r)
+  if !ok || identity.Name != "owner" || identity.Kind != IdentityGateway { t.Error("verified identity missing from context") }
   w.WriteHeader(http.StatusNoContent)
  }))
  for _, tc := range []struct{user,password string; status int}{

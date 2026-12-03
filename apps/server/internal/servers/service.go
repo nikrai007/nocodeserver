@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"nocodeserver/server/internal/crypto"
 	sshx "nocodeserver/server/internal/ssh"
 )
@@ -16,11 +18,13 @@ import (
 type Dialer func(cfg sshx.Config, auth sshx.AuthMethod) error
 
 type Service struct {
-	store   Store
-	box     crypto.Cipher
-	pool    *sshx.Pool
-	dial    Dialer
-	iconDir string
+	store           Store
+	box             crypto.Cipher
+	pool            *sshx.Pool
+	dial            Dialer
+	iconDir         string
+	hostKeyCallback ssh.HostKeyCallback
+	targetPolicy    *sshx.TargetPolicy
 }
 
 type TestResult struct {
@@ -31,12 +35,31 @@ type TestResult struct {
 }
 
 func NewService(store Store, box crypto.Cipher) *Service {
+	return NewServiceWithHostKeyCallback(store, box, nil)
+}
+
+// NewServiceWithHostKeyCallback captures immutable operator-managed SSH trust.
+func NewServiceWithHostKeyCallback(store Store, box crypto.Cipher, callback ssh.HostKeyCallback) *Service {
+	return NewServiceWithSSHPolicy(store, box, callback, nil)
+}
+
+func NewServiceWithSSHPolicy(store Store, box crypto.Cipher, callback ssh.HostKeyCallback, policy *sshx.TargetPolicy) *Service {
 	s := &Service{
-		store: store,
-		box:   box,
-		dial:  liveDial,
+		store:           store,
+		box:             box,
+		dial:            liveDial,
+		hostKeyCallback: callback,
+		targetPolicy:    policy,
 	}
 	s.pool = sshx.NewPool(s.loadAuth)
+	if scoped, ok := store.(*SQLStore); ok && scoped.ownerID != "" {
+		s.pool = sshx.NewAuthorizedPool(s.loadAuth, func(id string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_, err := store.Get(ctx, id)
+			return err
+		})
+	}
 	return s
 }
 
@@ -342,9 +365,11 @@ func (s *Service) loadAuth(id string) (sshx.Config, sshx.AuthMethod, error) {
 		return sshx.Config{}, nil, err
 	}
 	cfg := sshx.Config{
-		Host:     rec.Host,
-		Port:     rec.Port,
-		Username: rec.Username,
+		Host:            rec.Host,
+		Port:            rec.Port,
+		Username:        rec.Username,
+		HostKeyCallback: s.hostKeyCallback,
+		TargetPolicy:    s.targetPolicy,
 	}
 	return cfg, auth, nil
 }
@@ -383,7 +408,7 @@ func (s *Service) secret(input Input, required bool) (string, error) {
 }
 
 func (s *Service) testAndUpdate(ctx context.Context, rec Record, secret string) (Record, error) {
-	cfg := sshx.Config{Host: rec.Host, Port: rec.Port, Username: rec.Username}
+	cfg := sshx.Config{Host: rec.Host, Port: rec.Port, Username: rec.Username, HostKeyCallback: s.hostKeyCallback, TargetPolicy: s.targetPolicy}
 	var auth sshx.AuthMethod
 	var err error
 	if secret != "" {
